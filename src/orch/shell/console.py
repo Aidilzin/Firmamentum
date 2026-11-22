@@ -1,0 +1,77 @@
+"""ShellConsole: the one way anything reaches the screen from the shell.
+
+Rich renderables are rendered to an ANSI string with the *current* theme (read on every call, so /theme applies at once)
+and written through prompt_toolkit. Nothing else in `orch.shell` may print: a test greps for that.
+
+Untrusted text (model output, test output, diffs, config errors) goes through `line`/`lines`, which turn control characters
+into visible `^X` marks, so a terminal escape in a diff cannot move the cursor, retitle the window or hide text (audit M12).
+The one-shot CLI is unchanged."""
+
+from __future__ import annotations
+
+import io
+import re
+import shutil
+from typing import Callable
+
+from prompt_toolkit import print_formatted_text
+from prompt_toolkit.formatted_text import ANSI
+from rich.console import Console
+from rich.text import Text
+
+from ..theme import Theme
+
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")  # everything but \n and \t
+
+
+def _mark(m: re.Match) -> str:
+    c = ord(m.group())
+    if c < 0x20:
+        return "^" + chr(c + 64)
+    return "^?" if c == 0x7F else f"\\x{c:02x}"
+
+
+def safe(text: str) -> str:
+    """`text` with control characters made visible. CRLF is a line end; a lone CR (it can overwrite a line) is shown as ^M."""
+    return _CONTROL.sub(_mark, text.replace("\r\n", "\n"))
+
+
+def _write_ansi(s: str) -> None:
+    print_formatted_text(ANSI(s), end="")
+
+
+class ShellConsole:
+    def __init__(self, get_theme: Callable[[], Theme], write: Callable[[str], None] | None = None, width: int | None = None) -> None:
+        self._get_theme = get_theme
+        self._write = write or _write_ansi
+        self._width = width
+
+    @property
+    def theme(self) -> Theme:
+        return self._get_theme()
+
+    def render(self, *renderables) -> str:
+        """The ANSI (or, without colour, plain) text of the renderables. A `str` is untrusted text, shown as it is."""
+        theme = self.theme
+        items = [Text(safe(r)) if isinstance(r, str) else r for r in renderables]
+        buf = io.StringIO()
+        console = Console(
+            file=buf, force_terminal=theme.color, color_system="truecolor" if theme.color else None,
+            width=self._width or max(20, shutil.get_terminal_size((100, 24)).columns),
+            markup=False, highlight=False, emoji=False, legacy_windows=False,
+        )  # fmt: skip
+        console.print(*items)
+        return buf.getvalue()
+
+    def print(self, *renderables) -> None:
+        self._write(self.render(*renderables))
+
+    def line(self, text: str, attr: str | None = None, bold: bool = False) -> None:
+        """One piece of (possibly multi-line) untrusted text, in a palette colour when `attr` is given."""
+        self.print(Text(safe(text), style=self.theme.style(attr, bold) if attr else ""))
+
+    def lines(self, texts: list[str], attr: str | None = None) -> None:
+        self.line("\n".join(texts), attr)
+
+    def error(self, message: str) -> None:
+        self.line(f"Error: {message}", "error")

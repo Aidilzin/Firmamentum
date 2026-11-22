@@ -1,0 +1,89 @@
+"""ShellConsole: rich to ANSI with the current theme, untrusted text made safe, and nothing else printing."""
+
+import re
+from pathlib import Path
+
+from rich.text import Text
+
+from orch.shell.console import ShellConsole, safe
+from orch.theme import Theme
+
+ESC = "\x1b"
+
+
+def make(theme: Theme, width: int = 60):
+    out: list[str] = []
+    holder = {"theme": theme}
+    return ShellConsole(lambda: holder["theme"], write=out.append, width=width), out, holder
+
+
+def test_dark_and_light_give_truecolor_codes():
+    c, out, _ = make(Theme("dark", ascii_=True))
+    c.print(Text("hi", style="#7AA2F7"))
+    assert "38;2;122;162;247" in out[0] and out[0].endswith("\n")
+    c2, out2, _ = make(Theme("light", ascii_=True))
+    c2.line("hi", "laplace")
+    assert "38;2;46;94;170" in out2[0]
+
+
+def test_no_color_writes_no_escape_at_all():
+    c, out, _ = make(Theme("dark", color=False, ascii_=True))
+    c.print(Text("hi", style="#7AA2F7"))
+    c.line("warn", "warning")
+    c.error("bad")
+    assert all(ESC not in s for s in out) and out[2] == "Error: bad\n"
+
+
+def test_the_theme_is_read_on_every_print():
+    c, out, holder = make(Theme("dark", ascii_=True))
+    c.line("a", "laplace")
+    holder["theme"] = Theme("light", ascii_=True)
+    c.line("a", "laplace")
+    assert out[0] != out[1]
+
+
+def test_a_terminal_escape_in_untrusted_text_is_shown_not_obeyed():
+    c, out, _ = make(Theme("dark", color=False, ascii_=True))
+    c.line("diff \x1b]0;pwned\x07 and \x1b[2J and \x9b31m")
+    assert ESC not in out[0] and "\x07" not in out[0] and "\x9b" not in out[0]
+    assert "^[" in out[0] and "^G" in out[0] and "\\x9b" in out[0]
+
+
+def test_a_plain_str_is_untrusted_and_markup_is_not_interpreted():
+    c, out, _ = make(Theme("dark", color=False, ascii_=True))
+    c.print("[bold]x[/bold] \x1b[31m")
+    assert out[0] == "[bold]x[/bold] ^[[31m\n"
+
+
+def test_crlf_is_a_line_end_but_a_lone_cr_is_marked():
+    assert safe("a\r\nb\rc\td") == "a\nb^Mc\td"
+    assert safe("\x7f") == "^?"
+
+
+def test_ascii_theme_glyphs_reach_the_screen():
+    c, out, _ = make(Theme("dark", color=False, ascii_=True))
+    c.line(c.theme.demon_glyph("builder") + " Maxwell")
+    assert out[0] == "# Maxwell\n"
+
+
+def test_lines_joins_with_newlines_and_wraps_to_the_width():
+    c, out, _ = make(Theme("dark", color=False, ascii_=True), width=20)
+    c.lines(["one", "two"])
+    assert out[0] == "one\ntwo\n"
+    c.line("word " * 12)
+    assert all(len(row) <= 20 for row in out[1].splitlines())
+
+
+FORBIDDEN = re.compile(r"(?<![\w.])print\(|typer\.echo|sys\.std(out|err)|\bConsole\(|print_formatted_text|\binput\(")
+
+
+def test_nothing_in_the_shell_package_prints_except_the_console():
+    root = Path(__file__).resolve().parents[1] / "src" / "orch" / "shell"
+    offenders = []
+    for f in sorted(root.glob("*.py")):
+        if f.name == "console.py":
+            continue
+        for n, row in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if not row.lstrip().startswith("#") and FORBIDDEN.search(row):
+                offenders.append(f"{f.name}:{n}: {row.strip()}")
+    assert offenders == []

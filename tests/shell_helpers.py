@@ -43,9 +43,10 @@ def make_session(tmp_path, repos: dict[str, str] | None = None, cwd=None, **kw) 
 
 
 def drive(session: Session, keys: str, show_home: bool = False) -> list[str]:
-    """Type `keys` (use \\r for Enter) into the shell; returns what it said."""
+    """Type `keys` (use \\r for Enter) into the shell; returns what it wrote, one string per console print.
+    The loop must see /exit (or Ctrl-D) in `keys`: a pipe that is never closed would block it forever."""
     said: list[str] = []
     with create_pipe_input() as pipe:
         pipe.send_text(keys)
-        run_shell(session, input=pipe, output=DummyOutput(), say=said.append, show_home=show_home)
+        run_shell(session, input=pipe, output=DummyOutput(), write=said.append, show_home=show_home)
     return said
