@@ -37,6 +37,19 @@ The audit (`docs/audit-fable.md`, 11 Nov) found six things that change this plan
 
 After the prep, build step 5 below (services extraction) is already done, and build step 7 (stop) shrinks to wiring Ctrl-C and `/stop` to `Executor.cancel()`. Streaming (D2) and content-bound approvals (H8, H9, D5) stay in 6c and 6d.
 
+## Changes after the look and feel pass
+
+Written 22 Nov (`docs/phase6b-notes.md`, "Look and feel pass"). Where this section and the ones below differ, this section wins.
+
+- **Prompt UX is no longer a `PromptSession` with a bottom toolbar.** It is an inline `Application` per line: a rounded frame
+  around the buffer, a status row under it (the old toolbar numbers, plus a slot for the working demon and a spinner), and a
+  slash menu that replaces the status row while it is open. The welcome card replaces the printed home screen inside the shell.
+- **The run controller fills the slot**: set `ShellSession.activity = Activity(role, phase, started)` and set
+  `app.refresh_interval` (the box exposes `InputBox.app`) so the spinner redraws; clear both when the run ends. Lasting events
+  go through `ShellConsole.demon(role, text)` and `.line`, above the box, as before.
+- **The "Prompt UX" bullets about the one-line prompt and the toolbar are replaced** by the above; the first-use hint is the
+  placeholder `type / for commands` and the idle hint `/ commands · ↑ history · Ctrl-D exit`.
+
 ## Changes after the sandbox work and building steps 1 to 4
 
 Written 22 Nov, after the sandbox Phases 1 to 4 and build steps 1 to 4 (`docs/phase6b-notes.md`). Where this section and the ones

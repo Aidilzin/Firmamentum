@@ -63,3 +63,50 @@ checks that every flag of a slash command exists on its one-shot twin. None make
 
 Next: build steps 5 and 6 of the plan, now "run controller" (`/plan /run /exec /resume /approve /answer /reject /merge /ask
 /stop /sandbox test`), which is where the first real quota use in the shell becomes possible.
+
+# Look and feel pass (before the run controller)
+
+22 Nov 2026 · seven commits, `Look 1/7` to `Look 7/7`. Fakes only, no model call. The full suite was green before each commit
+(1140, 1147, 1159, 1171, 1186, 1192 tests) and `tests/golden/` was never touched: the one-shot home screen is unchanged.
+
+| # | What it added |
+| --- | --- |
+| 1 | `theme.py`: `BOXES` (rounded, square, ascii), `SPINNER_FRAMES`, `PROMPT_MARK`, `Theme.box()/prompt_mark()/spinner(i)`, `Theme.rounded` and `console_has_rounded_corners(env, platform)` (False only on win32 with neither `WT_SESSION` nor `TERM_PROGRAM`). |
+| 2 | `shell/welcome.py`: the framed card (rich `Panel`, width capped at 64, no border under 60 columns). The shell prints it instead of the home screen; `render_home(shell=True)` and its test are gone. |
+| 3 | `shell/frame.py` (`round_frame`, the theme's corners), `status_row` and `Activity` in `toolbar.py`, `ShellSession.activity`. `toolbar_text` still exists and shares its groups with the status row. |
+| 4 | `shell/inputbox.py`: one inline `Application` per line (`erase_when_done`), replacing both `PromptSession`s (the `[y/N]` question uses the same box with its text as the frame title). `ShellConsole.echo` and `.demon`; `run_shell(echo_write=)` so tests can tell echoes from output. |
+| 5 | `shell/menu.py` (pure rows and ordering), the key rules in `inputbox.py`, `Spec.needs_argument`. |
+| 6 | Fallback tests (square corners, ASCII, NO_COLOR, narrow, tiny). |
+
+## Decisions worth knowing
+
+- **Enter on a highlighted command name** (changed after the first plan): a command with no required argument runs at once; one
+  with a required argument (`needs_argument`: a required positional, or free text at the end, which covers `/answer`) is filled
+  in with a trailing space and waits. If the full name is already typed, Enter runs it as typed, so `/run` gives "needs task"
+  instead of becoming `/runs`. Argument menus keep the first rule: nothing is highlighted until you move; Enter then fills the
+  item in and waits, and a second Enter runs.
+- **Menu order**: exact match first, then read-only commands, then `run` commands and `/clean`, each in table order. Without this
+  `/st` would run `/stop` (it is earlier in the table). The completer itself is unchanged.
+- **The highlight never edits the buffer.** The menu keeps its own selected index and reads `buffer.complete_state`, so history
+  arrows and Esc cannot leave half-completed text.
+- **Rows under the box are reserved** (8) the way `PromptSession` reserves them, so the menu can open without the terminal
+  scrolling. The box therefore sits a few rows above the bottom while you type. Hand check 4 decides if that looks right.
+- **The echo cannot show a trailing space** (rich trims line ends), so `/status ` is echoed as `/status`.
+- **A bug that cost time**: an exception inside a key handler is swallowed by prompt_toolkit's "Press ENTER" prompt, and
+  `patch_stdout` hides stderr, so the loop just waits. Debug by writing to a file.
+- `tests/shell_helpers.py` gained `render_container` (draw a container with no terminal), `type_into_box` (type into one real box
+  on a pipe and copy its screen) and `drive(echoes=)`. Key tests wait 0.3 to 0.9 s between steps because completions arrive
+  asynchronously and a lone Esc waits for `ttimeoutlen`; they take 1 to 2 s each.
+
+## Hand checks (Windows Terminal first, then the PowerShell 5.1 console; no model call)
+
+1. `uv run orch`: the card, the box at the bottom, the status row. Also `--theme light`, `--ascii`, `$env:NO_COLOR=1`.
+2. Type `/`: the menu opens under the box; up and down, Tab, Enter, Esc. Try `/st` Enter (runs `/status`), `/an` Enter (stays as
+   `/answer `), `/run` Enter ("needs task"), `/exit` Enter. Then `/status ` and the run-id menu.
+3. After Enter the box vanishes and `› line` plus the output stay in scrollback; scroll up; `/clear` still works.
+4. The box with the menu closed and open at the very last terminal row: no jumping, no stray blank rows, no flicker while typing.
+5. Resize under 60 columns and back, while idle and with the menu open.
+6. Grey history text and the right arrow; Ctrl-C clears; Ctrl-D leaves; a pasted multi-line text (what arrives?).
+7. PowerShell 5.1 console: square corners shown? glyphs or the ASCII fallback? colours? Does the inline box redraw cleanly?
+8. `/ascii on` and `/theme light` change the next box at once. A `[y/N]` question (`/doctor --live`, answer `n`) shows the
+   question in the frame's top edge and leaves `question [y/N] n` in scrollback.
