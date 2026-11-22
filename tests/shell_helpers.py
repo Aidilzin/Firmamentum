@@ -8,7 +8,12 @@ import time
 
 import pytest
 import yaml
+from prompt_toolkit.application import Application
+from prompt_toolkit.application.current import set_app
 from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.layout import Layout
+from prompt_toolkit.layout.mouse_handlers import MouseHandlers
+from prompt_toolkit.layout.screen import Char, Screen, WritePosition
 from prompt_toolkit.output import DummyOutput
 
 from orch.adapters import antigravity, claude_code
@@ -110,3 +115,13 @@ class Rig:
 
 def rig(tmp_path, repos=TWO, cwd=None, **kw) -> Rig:
     return Rig(make_session(tmp_path, repos, cwd=cwd, **kw))
+
+
+def render_container(container, width: int = 80, height: int = 5) -> list[str]:
+    """Draw a prompt_toolkit container once, with no terminal, and return its screen as text lines (right-trimmed)."""
+    with create_pipe_input() as pipe:
+        app = Application(layout=Layout(container), input=pipe, output=DummyOutput())
+        with set_app(app):
+            screen = Screen(default_char=Char(" "))
+            container.write_to_screen(screen, MouseHandlers(), WritePosition(0, 0, width, height), "", False, None)
+            return ["".join(screen.data_buffer[y][x].char for x in range(width)).rstrip() for y in range(height)]
