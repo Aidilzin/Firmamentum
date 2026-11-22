@@ -60,6 +60,7 @@ TIMING_TESTS = {
         "test_cancel_during_a_blocked_call_from_another_thread", "test_a_slow_consumer_thread_does_not_slow_the_executor",
         "test_rendering_while_events_arrive_does_not_race",
     },
+    "test_shell_complete.py": {"test_the_right_arrow_accepts_the_grey_suggestion_from_history"},
     "test_runlock.py": {
         "test_lock_held_by_another_process_dies_with_it", "test_beat_rewrites_the_heartbeat_without_losing_the_lock",
         "test_write_meta_survives_a_reader_that_holds_the_file_open",

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 
 import pytest
 import yaml
@@ -50,13 +52,24 @@ def make_session(tmp_path, repos: dict[str, str] | None = None, cwd=None, repo_o
     return Session(config_path=cfg, cwd=cwd or tmp_path, db_path=tmp_path / "usage.db", ascii_=True, **kw)
 
 
-def drive(session: Session, keys: str, show_home: bool = False) -> list[str]:
-    """Type `keys` (use \\r for Enter) into the shell; returns what it wrote, one string per console print.
+def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool = False) -> list[str]:
+    """Type `keys` (use \r for Enter) into the shell; returns what it wrote, one string per console print.
+    `keys` may be a list of (seconds to wait first, text) for input that must arrive in steps, as a suggestion needs.
     The loop must see /exit (or Ctrl-D) in `keys`: a pipe that is never closed would block it forever."""
+    chunks = [(0.0, keys)] if isinstance(keys, str) else keys
     said: list[str] = []
     with create_pipe_input() as pipe:
-        pipe.send_text(keys)
+        pipe.send_text(chunks[0][1])
+
+        def feed() -> None:
+            for delay, text in chunks[1:]:
+                time.sleep(delay)
+                pipe.send_text(text)
+
+        feeder = threading.Thread(target=feed, daemon=True)
+        feeder.start()
         run_shell(session, input=pipe, output=DummyOutput(), write=said.append, show_home=show_home)
+        feeder.join(timeout=5)
     return said
 
 
