@@ -639,29 +639,11 @@ def sandbox_check(
     session = ctx.obj
     cfg = _load_cfg(session, None)
     target = _repo_or_exit(session, repo)
-    label = target.name or str(target.path)
-    if target.sandbox == "off":
-        typer.echo(f"repo {label}: WARNING: {OFF_WARNING}")
-        typer.echo("Nothing to check. To use the sandbox, remove `sandbox: off` for this repo in config.yaml.")
-        return
-    typer.echo(f"repo {label}: sandbox docker, image {target.image}")
-    st = sandbox_mod.status("docker", target.image, fresh=True)
-    if st.state != "ok":
-        typer.echo(f"Docker: {sandbox_mod.unavailable_message(st, label, target.image)}", err=True)
-        raise typer.Exit(2)
-    typer.echo(f"Docker: running (server {st.server}); image present ({st.image_id.removeprefix('sha256:')[:12]})")
-    if not target.test_command:
-        typer.echo("No test_command for this path, so there is no command to show.")
-        return
-    try:
-        argv = sandbox_mod.test_argv(sandbox_mod.Spec.for_repo(target, cfg.sandbox), target.path, shlex.split(target.test_command),
-                                     "dry-run", sandbox_mod.venv_volume_name(target.path, st.image_id), target.env_passthrough,
-                                     name="orch-dry-run")  # fmt: skip
-    except (sandbox_mod.SandboxError, ValueError) as e:
-        typer.echo(f"Error: {e}", err=True)
-        raise typer.Exit(2)
-    typer.echo("A test run would start (a real run mounts the run's worktree instead of the repo):")
-    typer.echo(shlex.join(argv))
+    result = services.sandbox_check(target, cfg)
+    for text, is_error in result.lines:
+        typer.echo(text, err=is_error)
+    if result.code:
+        raise typer.Exit(result.code)
 
 
 @sandbox_app.command("test")

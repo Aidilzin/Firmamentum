@@ -5,41 +5,11 @@ import json
 import pytest
 
 from orch.session import Session
-from orch.shell.console import ShellConsole
-from orch.shell.dispatch import dispatch
-from orch.shell.parse import parse_line
-from orch.shell.registry import COMMANDS, REGISTRY
+from orch.shell.registry import COMMANDS
 from orch.shell.state import ShellSession
-from shell_helpers import RUN_ID, make_config, make_run, make_session, no_real_cli  # noqa: F401
+from shell_helpers import RUN_ID, Rig, make_config, make_run, make_session, no_real_cli, rig  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures("no_real_cli")
-
-TWO = {"demo": "proj", "other": "proj2"}
-
-
-class Rig:
-    def __init__(self, session: Session):
-        self.out: list[str] = []
-        self.cleared = 0
-        self.asked: list[str] = []
-        self.shell = ShellSession(session)
-        self.console = ShellConsole(lambda: session.theme, write=self.out.append, width=400, clear=self._clear)
-
-    def _clear(self):
-        self.cleared += 1
-
-    def run(self, text: str) -> bool:
-        self.out.clear()
-        return dispatch(self.shell, parse_line(text, REGISTRY), self.console, lambda q: self.asked.append(q) or False)
-
-    @property
-    def said(self) -> str:
-        return "".join(self.out)
-
-
-def rig(tmp_path, repos=TWO, cwd=None, **kw) -> Rig:
-    return Rig(make_session(tmp_path, repos, cwd=cwd, **kw))
-
 
 def prefs(tmp_path) -> dict:
     return json.loads((tmp_path / "shell.json").read_text(encoding="utf-8"))

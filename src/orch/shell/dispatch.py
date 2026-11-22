@@ -1,4 +1,4 @@
-"""Run one parsed line. Session commands live here; the rest are added as the shell grows.
+"""Run one parsed line. Session commands live here, quick commands in quick.py; the run commands come later.
 
 A handler returns False only to leave the shell. Expected problems (a bad config, no such run) are printed as
 `Error: ...` and never raised out of `dispatch`."""
@@ -14,10 +14,11 @@ from ..theme import THEME_NAMES, demon_label
 from .console import ShellConsole
 from .parse import Command, Empty, ParseError, Parsed, Task
 from .registry import COMMANDS, REGISTRY
+from .quick import QUICK_COMMANDS
 from .state import ShellSession
+from .types import Confirm
 
-Confirm = Callable[[str], bool]
-Handler = Callable[[ShellSession, Command, ShellConsole], bool]
+Handler = Callable[[ShellSession, Command, ShellConsole, Confirm], bool]
 
 
 def dispatch(shell: ShellSession, parsed: Parsed, console: ShellConsole, confirm: Confirm) -> bool:
@@ -30,12 +31,12 @@ def dispatch(shell: ShellSession, parsed: Parsed, console: ShellConsole, confirm
     if isinstance(parsed, Task):
         console.line("A task typed without a slash will ask before it runs; that comes in a later step. /help lists the commands.", "warning")
         return True
-    handler = SESSION_COMMANDS.get(parsed.name)
+    handler = COMMAND_HANDLERS.get(parsed.name)
     if handler is None:
         console.line(f"/{parsed.name} is not built into the shell yet. From your terminal: orch {parsed.name} ...", "warning")
         return True
     try:
-        return handler(shell, parsed, console)
+        return handler(shell, parsed, console, confirm)
     except (ConfigError, services.ServiceError, RunNotFound) as e:
         console.error(getattr(e, "message", None) or str(e))
         return True
@@ -44,11 +45,11 @@ def dispatch(shell: ShellSession, parsed: Parsed, console: ShellConsole, confirm
 # ---- session commands ----
 
 
-def _exit(shell: ShellSession, cmd: Command, console: ShellConsole) -> bool:
+def _exit(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Confirm) -> bool:
     return False
 
 
-def _help(shell: ShellSession, cmd: Command, console: ShellConsole) -> bool:
+def _help(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Confirm) -> bool:
     if cmd.args:
         name = cmd.args[0].lstrip("/").lower()
         spec = REGISTRY.get(name)
@@ -67,7 +68,7 @@ def _help(shell: ShellSession, cmd: Command, console: ShellConsole) -> bool:
     return True
 
 
-def _repo(shell: ShellSession, cmd: Command, console: ShellConsole) -> bool:
+def _repo(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Confirm) -> bool:
     session = shell.session
     if not cmd.args:
         cfg, current = session.config, session.repo()
@@ -86,7 +87,7 @@ def _repo(shell: ShellSession, cmd: Command, console: ShellConsole) -> bool:
     return True
 
 
-def _use(shell: ShellSession, cmd: Command, console: ShellConsole) -> bool:
+def _use(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Confirm) -> bool:
     run_dir = shell.find_run_dir(cmd.args[0])
     shell.run_id = run_dir.name
     shell.invalidate()
@@ -98,7 +99,7 @@ def _role(item: str) -> str:
     return item.partition("=")[0].strip()
 
 
-def _model(shell: ShellSession, cmd: Command, console: ShellConsole) -> bool:
+def _model(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Confirm) -> bool:
     session = shell.session
     if cmd.args == ("reset",):
         session.set_overrides([])
@@ -123,7 +124,7 @@ def _model(shell: ShellSession, cmd: Command, console: ShellConsole) -> bool:
     return True
 
 
-def _theme(shell: ShellSession, cmd: Command, console: ShellConsole) -> bool:
+def _theme(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Confirm) -> bool:
     session = shell.session
     if not cmd.args:
         console.line(f"theme: {session.theme.name}")
@@ -138,7 +139,7 @@ def _theme(shell: ShellSession, cmd: Command, console: ShellConsole) -> bool:
     return True
 
 
-def _ascii(shell: ShellSession, cmd: Command, console: ShellConsole) -> bool:
+def _ascii(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Confirm) -> bool:
     session = shell.session
     if cmd.args:
         word = cmd.args[0].lower()
@@ -152,7 +153,7 @@ def _ascii(shell: ShellSession, cmd: Command, console: ShellConsole) -> bool:
     return True
 
 
-def _clear(shell: ShellSession, cmd: Command, console: ShellConsole) -> bool:
+def _clear(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Confirm) -> bool:
     console.clear()
     return True
 
@@ -160,3 +161,4 @@ def _clear(shell: ShellSession, cmd: Command, console: ShellConsole) -> bool:
 SESSION_COMMANDS: dict[str, Handler] = {
     "exit": _exit, "help": _help, "repo": _repo, "use": _use, "model": _model, "theme": _theme, "ascii": _ascii, "clear": _clear,
 }  # fmt: skip
+COMMAND_HANDLERS: dict[str, Handler] = {**SESSION_COMMANDS, **QUICK_COMMANDS}

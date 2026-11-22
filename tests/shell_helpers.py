@@ -13,6 +13,11 @@ from orch.adapters import antigravity, claude_code
 from orch.config import default_config_path
 from orch.session import Session
 from orch.shell import run_shell
+from orch.shell.console import ShellConsole
+from orch.shell.dispatch import dispatch
+from orch.shell.parse import parse_line
+from orch.shell.registry import REGISTRY
+from orch.shell.state import ShellSession
 
 
 @pytest.fixture
@@ -64,3 +69,31 @@ def make_run(tmp_path, folder: str = "proj", run_id: str = RUN_ID, status: str =
     d.mkdir(parents=True)
     (d / "meta.json").write_text(json.dumps({"status": status, "created": "2026-11-21T15:56:12", **meta}), encoding="utf-8")
     return d
+
+
+TWO = {"demo": "proj", "other": "proj2"}
+
+
+class Rig:
+    def __init__(self, session: Session):
+        self.out: list[str] = []
+        self.cleared = 0
+        self.asked: list[str] = []
+        self.answer = False  # what a [y/N] question gets
+        self.shell = ShellSession(session)
+        self.console = ShellConsole(lambda: session.theme, write=self.out.append, width=400, clear=self._clear)
+
+    def _clear(self):
+        self.cleared += 1
+
+    def run(self, text: str) -> bool:
+        self.out.clear()
+        return dispatch(self.shell, parse_line(text, REGISTRY), self.console, lambda q: self.asked.append(q) or self.answer)
+
+    @property
+    def said(self) -> str:
+        return "".join(self.out)
+
+
+def rig(tmp_path, repos=TWO, cwd=None, **kw) -> Rig:
+    return Rig(make_session(tmp_path, repos, cwd=cwd, **kw))

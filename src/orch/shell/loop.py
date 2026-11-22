@@ -12,11 +12,12 @@ from prompt_toolkit.patch_stdout import patch_stdout
 from .. import home as home_mod
 from ..session import Session
 from .console import ShellConsole
-from .dispatch import Confirm, dispatch
+from .dispatch import dispatch
 from .parse import parse_line
 from .registry import REGISTRY
 from .state import ShellSession
 from .toolbar import TOOLBAR_STYLE, toolbar_text
+from .types import Confirm
 
 MAX_HISTORY = 5000
 
