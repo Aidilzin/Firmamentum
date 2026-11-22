@@ -37,6 +37,40 @@ The audit (`docs/audit-fable.md`, 11 Nov) found six things that change this plan
 
 After the prep, build step 5 below (services extraction) is already done, and build step 7 (stop) shrinks to wiring Ctrl-C and `/stop` to `Executor.cancel()`. Streaming (D2) and content-bound approvals (H8, H9, D5) stay in 6c and 6d.
 
+## Changes after the sandbox work and building steps 1 to 4
+
+Written 22 Nov, after the sandbox Phases 1 to 4 and build steps 1 to 4 (`docs/phase6b-notes.md`). Where this section and the ones
+below differ, this section wins.
+
+**Done or replaced**
+- **Build step 5 (services extraction) was done in P5.** Build steps 1 to 4 are done; the remaining ones are 6 to 9.
+- **Stop (build step 7, the "Stopping a run" section, risk 2, open question 1).** `should_stop` and the process registry were never
+  built. P3's cancel replaced them: `Executor.cancel()` and `stop_now()` on a `threading.Event` that `run_process` polls. The first
+  Ctrl-C or `/stop` cancels at once (the step goes back to `pending` with its `resume_phase`, outcome `cancelled`, exit 130);
+  a second press stops now. There is no "ask first" and no half-written step to reset. `cli._install_sigint` works only on the
+  main thread, so the controller calls `ex.cancel()` itself.
+- **Events (Long runs, steps 2 and 3).** P4's typed frozen events and `events.EventBuffer` replace "an event queue and the latest
+  `meta`". The controller uses `on_event` and `EventBuffer.drain()`, not `on_update`.
+- **No in-process Click** (Decisions, Architecture, `dispatch.py`, the Path column, the "Quick commands" test row, risk 7).
+  Both front ends are printers over `services` and `report.py`.
+- **`ShellSession`** is just the current run id, the toolbar cache and `shell.json`; the `Session` of P6 already holds repo, theme,
+  ascii and overrides. Risk 5 (SQLite across threads) is closed: `budget._connect` opens a connection per call.
+
+**Changed by the sandbox**
+- Docker is required and fails closed. `/run` and free text must call `services.check_run_request` **before** the cost question.
+  A repo with `sandbox: off` shows in the toolbar in the warning colour (done, from config only).
+- **Moved to the run controller (step 6):** `/merge` (it now builds a candidate, tests it in a container, holds the run lock and
+  takes a cancel event), `/reject` (it builds an Executor and writes meta), `/ask` (it blocks and costs quota) and `/sandbox test`.
+  `/sandbox check` and `/version` are quick commands; `sandbox build` stays one-shot only.
+- The one real check in step 9 uses `--model sonnet`, as `CLAUDE.md` says (not haiku).
+
+**Other**
+- "Not a terminal" means stdin **and** stdout. `orch shell` without a terminal exits 2; it overrides only `ORCH_NO_SHELL`.
+- The repo at launch is the configured repo the folder is in, else the remembered one (see the notes).
+- M12 (terminal escapes) is handled in the shell by `ShellConsole`; the one-shot CLI is unchanged.
+- Rich joins several `Text` objects on one line, so the console prints one item per call.
+- A suite-wide "real adapters raise" fixture would break `test_cancel.py`; it lives in `tests/shell_helpers.py` for the shell files.
+
 ## Architecture
 
 The shell is a thin layer on top of what exists. Quick commands reuse the Typer app as it is. Only long runs get new code, a run controller with one worker thread.
@@ -220,11 +254,11 @@ The biggest risk is output from the run thread breaking the prompt. The second i
 
 Nine small commits on `v2`, each with the full suite green. Only commit 9 spends quota: one tiny call.
 
-1. **Dependency and skeleton.** Add `prompt_toolkit` (after your OK). `orch shell` and no-argument `orch` in a terminal open a `PromptSession` with history, `/help` and `/exit`; not a terminal still prints the home screen. *Verify:* pipe-input loop test, non-tty test, then open it by hand.
-2. **ShellConsole and idle toolbar.** Rich to ANSI above the prompt; theme and ASCII aware; idle toolbar from cached usage. *Verify:* toolbar snapshot tests, by hand in Windows Terminal.
-3. **Parser, registry and quick commands.** `parse_line`, the session (`/repo`, `/use`, `/model`, `/theme`, `/ascii`, `/clear`), and in-process Click dispatch for `/status /runs /show /diff /usage /cooldowns /doctor /version /clean /reject /merge /ask`, with confirmations where listed. *Verify:* parser and dispatch tests; one-shot CLI tests unchanged.
-4. **Completion and auto-suggest.** *Verify:* completer tests for every argument kind.
-5. **Services extraction.** Move executor construction out of `cli._drive` into `services.py`. The one-shot commands call it. No behaviour change. *Verify:* all existing tests pass unchanged.
+1. **Dependency and skeleton.** *(done)* Add `prompt_toolkit` (after your OK). `orch shell` and no-argument `orch` in a terminal open a `PromptSession` with history, `/help` and `/exit`; not a terminal still prints the home screen. *Verify:* pipe-input loop test, non-tty test, then open it by hand.
+2. **ShellConsole and idle toolbar.** *(done)* Rich to ANSI above the prompt; theme and ASCII aware; idle toolbar from cached usage. *Verify:* toolbar snapshot tests, by hand in Windows Terminal.
+3. **Parser, registry and quick commands.** *(done; `/merge`, `/reject`, `/ask` and `/sandbox test` moved to step 6)* `parse_line`, the session (`/repo`, `/use`, `/model`, `/theme`, `/ascii`, `/clear`), and in-process Click dispatch for `/status /runs /show /diff /usage /cooldowns /doctor /version /clean /reject /merge /ask`, with confirmations where listed. *Verify:* parser and dispatch tests; one-shot CLI tests unchanged.
+4. **Completion and auto-suggest.** *(done)* *Verify:* completer tests for every argument kind.
+5. **Services extraction.** *(done in P5)* Move executor construction out of `cli._drive` into `services.py`. The one-shot commands call it. No behaviour change. *Verify:* all existing tests pass unchanged.
 6. **Run controller.** Worker thread, event queue, live toolbar, event lines above the prompt, one-run limit, outcome printing; `/plan /run /exec /resume /approve /answer`. *Verify:* threaded fake-adapter tests.
 7. **Stop.** `should_stop` hook, process registry, Ctrl-C rules, `/stop`, `/exit` during a run. *Verify:* blocking-fake and sleep-child tests; by hand: Ctrl-C during a fake run never reaches the child.
 8. **Free text.** Task confirmation with \[r\]un / \[p\]lan only / \[N\]o. *Verify:* loop test proves `n` makes zero adapter calls.

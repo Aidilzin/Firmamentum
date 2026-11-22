@@ -32,6 +32,7 @@ To record it:
 - [Quickstart](#quickstart)
 - [Setup on Windows](#setup-on-windows)
 - [Commands](#commands)
+- [The shell](#the-shell)
 - [Screens, theme and doctor](#screens-theme-and-doctor)
 - [Configuration](#configuration)
 - [Safety model](#safety-model)
@@ -153,6 +154,18 @@ uv run orch run "Make slugify in src/practice/text.py strip accents, for example
 ```
 
 The reviewer and the repair agent are told the copied files were added on purpose. Repair must not delete or edit them.
+
+## The shell
+
+Typing `orch` in a terminal opens a shell that stays open, like `claude` or `agy`. It prints the home screen once, then a prompt (`✦ orch practice ›`) and a one-line toolbar (repo, current run and its status, tokens in the last 5h, cooldowns, and `sandbox OFF` in the warning colour for a repo that has it). `orch shell` opens it explicitly. When stdin or stdout is not a terminal, or `ORCH_NO_SHELL=1` is set, `orch` prints the home screen and exits as before; the one-shot commands are unchanged.
+
+**Which repo.** If the current folder is inside a repo from `config.yaml`, that repo is used. Otherwise the repo you last chose with `/repo` is used (remembered in `%LOCALAPPDATA%\orch\shell.json`, together with the theme from `/theme`), else the folder itself. Model overrides from `/model` are never saved.
+
+**Typing.** Tab completes commands, flags that are not used yet, run ids (newest first, with their status), `@last`, repo names, the steps of the current run that wait for you, `role=model`, directories and the closed word sets. Grey text from your history is accepted with the right arrow. A line ending in `\` continues on the next line. Ctrl-C clears the line, Ctrl-D leaves. History is `%LOCALAPPDATA%\orch\shell_history` (5,000 lines, never inside a repo).
+
+**What works now.** `/help [command]`, `/exit`, `/clear`, `/repo`, `/use`, `/model`, `/theme`, `/ascii`, and the read-only commands `/status /runs /show /diff /clean /usage /cooldowns /doctor /version /sandbox check`. They print the same text as their one-shot twins, with the next steps written as slash commands (`/approve s2`, and `/use <run>, then ...` for a run that is not the current one). `[run]` is an id, a unique prefix, `@last`, or the current run. Text from agents, plans and diffs is shown with control characters made visible (`^[`), so it cannot move the cursor or hide output.
+
+**Not built yet.** `/run /plan /exec /resume /approve /answer /reject /merge /ask /stop`, `/sandbox test`, and typing a task without a slash. They are in the command table and in Tab and `/help`, but say "not built into the shell yet"; use the one-shot command in another terminal for now. They come with the run controller (next step of Phase 6b). Nothing in the shell can call a model yet, so nothing in it costs quota.
 
 ## Screens, theme and doctor
 
@@ -299,7 +312,7 @@ Whole runs: a one-step run with review and no repair used 145,656 tokens (delete
 
 Phases 0 to 5 are done: spike, adapters, planner, isolated execution, review and repair, router with cooldowns, live view and docs. The full plan, the decisions that changed along the way, and the list of next ideas are in [docs/PLAN.md](docs/PLAN.md). Phase notes with real-run results and untested items are in `docs/phase0-findings.md` to `docs/phase5b-notes.md`.
 
-- **Next: Phase 6, UI and UX.**
+- **Phase 6, UI and UX:** 6a (screens, theme, doctor) is done. 6b (the shell) is half built: the prompt, the read-only commands and completion work, running a task from the shell comes next (see [docs/phase6b-notes.md](docs/phase6b-notes.md)).
 - Later ideas: capture real rate-limit messages, an MCP server, parallel independent steps, cleaning old worktrees, and a second target repo.
 
 ---
