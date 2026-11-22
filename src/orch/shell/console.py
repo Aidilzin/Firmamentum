@@ -66,6 +66,10 @@ class ShellConsole:
     def theme(self) -> Theme:
         return self._get_theme()
 
+    @property
+    def width(self) -> int:
+        return self._width or max(20, shutil.get_terminal_size((100, 24)).columns)
+
     def render(self, *renderables) -> str:
         """The ANSI (or, without colour, plain) text of the renderables, each on its own line(s). A `str` is untrusted text,
         shown as it is; control characters are made visible in everything."""
@@ -74,7 +78,7 @@ class ShellConsole:
         buf = io.StringIO()
         console = Console(
             file=buf, force_terminal=theme.color, color_system="truecolor" if theme.color else None,
-            width=self._width or max(20, shutil.get_terminal_size((100, 24)).columns),
+            width=self.width,
             markup=False, highlight=False, emoji=False, legacy_windows=False,
         )  # fmt: skip
         for item in items:  # one by one: rich would join several Text objects on one line

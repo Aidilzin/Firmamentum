@@ -58,7 +58,7 @@ def build_home(cfg: Config | None, db_path: Path | None = None, now: datetime | 
     return d
 
 
-def render_home(d: HomeData, theme: Theme, shell: bool = False) -> list[Text]:
+def render_home(d: HomeData, theme: Theme) -> list[Text]:
     dim, text = theme.style("dim"), theme.style("text")
     out: list[Text] = []
 
@@ -96,10 +96,6 @@ def render_home(d: HomeData, theme: Theme, shell: bool = False) -> list[Text]:
         row("latest", "no runs yet")
     repo = d.example_repo or "<repo>"
     out += [Text(""), Text("try", style=dim)]
-    if shell:  # inside the shell the repo is the session's, so the slash forms carry no --repo
-        for cmd in ('/plan "add a --verbose flag"', '/run "fix the failing test"', "/status", "/usage --window 5h", "/doctor", "/help"):
-            out.append(Text("  " + cmd, style=text))
-        return out
     for cmd in (
         f'orch plan "add a --verbose flag" --repo {repo}',
         f'orch run "fix the failing test" --repo {repo}',
