@@ -74,3 +74,10 @@ def test_history_under_the_cap_is_left_alone(tmp_path):
     before = path.read_bytes()
     CappedFileHistory(path)
     assert path.read_bytes() == before
+
+
+def test_a_quick_command_runs_through_the_real_loop_and_a_bad_line_does_not_stop_it(tmp_path):
+    s = make_session(tmp_path)
+    said = drive(s, "/repo demo\r/runs\r/run\r/runs --bogus\r/exit\r")
+    assert said[0].startswith("repo: demo") and said[1] == "(no runs)\n"
+    assert "/run needs task" in said[2] and "Unknown flag --bogus" in said[3]

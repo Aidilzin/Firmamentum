@@ -6,6 +6,7 @@ over this module. An expected refusal is raised as `ServiceError`, which carries
 from __future__ import annotations
 
 import re
+import shlex
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -185,6 +186,42 @@ def cooldown_clear(agent: str | None = None, db_path: Path | None = None) -> int
 def version_info() -> list[tuple[str, str]]:
     """(name, version) for orch, claude and agy, as `orch version` prints them."""
     return [("orch", versions.orch_version())] + [(n, versions.cli_version(n)) for n in ("claude", "agy")]
+
+
+@dataclass
+class SandboxCheck:
+    lines: list[tuple[str, bool]]  # (text, True when the one-shot command prints it to stderr)
+    code: int = 0  # the one-shot exit code
+
+
+def sandbox_check(target: ResolvedRepo, cfg: Config) -> SandboxCheck:
+    """What `orch sandbox check` says: whether this repo's tests would run in the sandbox, and the exact docker command.
+    Asks the engine, runs nothing."""
+    out: list[tuple[str, bool]] = []
+    label = target.name or str(target.path)
+    if target.sandbox == "off":
+        out.append((f"repo {label}: WARNING: {sandbox.OFF_WARNING}", False))
+        out.append(("Nothing to check. To use the sandbox, remove `sandbox: off` for this repo in config.yaml.", False))
+        return SandboxCheck(out)
+    out.append((f"repo {label}: sandbox docker, image {target.image}", False))
+    st = sandbox.status("docker", target.image, fresh=True)
+    if st.state != "ok":
+        out.append((f"Docker: {sandbox.unavailable_message(st, label, target.image)}", True))
+        return SandboxCheck(out, 2)
+    out.append((f"Docker: running (server {st.server}); image present ({st.image_id.removeprefix('sha256:')[:12]})", False))
+    if not target.test_command:
+        out.append(("No test_command for this path, so there is no command to show.", False))
+        return SandboxCheck(out)
+    try:
+        argv = sandbox.test_argv(sandbox.Spec.for_repo(target, cfg.sandbox), target.path, shlex.split(target.test_command),
+                                 "dry-run", sandbox.venv_volume_name(target.path, st.image_id), target.env_passthrough,
+                                 name="orch-dry-run")  # fmt: skip
+    except (sandbox.SandboxError, ValueError) as e:
+        out.append((f"Error: {e}", True))
+        return SandboxCheck(out, 2)
+    out.append(("A test run would start (a real run mounts the run's worktree instead of the repo):", False))
+    out.append((shlex.join(argv), False))
+    return SandboxCheck(out)
 
 
 # ---------- diff, merge, clean ----------

@@ -17,7 +17,8 @@ from typing import Callable
 from prompt_toolkit import print_formatted_text
 from prompt_toolkit.formatted_text import ANSI
 from prompt_toolkit.shortcuts import clear as clear_terminal
-from rich.console import Console
+from rich.console import Console, ConsoleOptions, RenderResult
+from rich.segment import Segment
 from rich.text import Text
 
 from ..theme import Theme
@@ -37,6 +38,18 @@ def safe(text: str) -> str:
     return _CONTROL.sub(_mark, text.replace("\r\n", "\n"))
 
 
+class _Clean:
+    """Renders `inner` and makes every piece of text safe. A renderable built by orch itself (the run header, the doctor list)
+    still holds text from a plan, a diff or an agent, so nothing is trusted just because it is not a plain string."""
+
+    def __init__(self, inner) -> None:
+        self.inner = inner
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        for seg in console.render(self.inner, options):
+            yield seg if seg.control or not seg.text else Segment(safe(seg.text), seg.style)
+
+
 def _write_ansi(s: str) -> None:
     print_formatted_text(ANSI(s), end="")
 
@@ -54,7 +67,8 @@ class ShellConsole:
         return self._get_theme()
 
     def render(self, *renderables) -> str:
-        """The ANSI (or, without colour, plain) text of the renderables. A `str` is untrusted text, shown as it is."""
+        """The ANSI (or, without colour, plain) text of the renderables, each on its own line(s). A `str` is untrusted text,
+        shown as it is; control characters are made visible in everything."""
         theme = self.theme
         items = [Text(safe(r)) if isinstance(r, str) else r for r in renderables]
         buf = io.StringIO()
@@ -63,7 +77,8 @@ class ShellConsole:
             width=self._width or max(20, shutil.get_terminal_size((100, 24)).columns),
             markup=False, highlight=False, emoji=False, legacy_windows=False,
         )  # fmt: skip
-        console.print(*items)
+        for item in items:  # one by one: rich would join several Text objects on one line
+            console.print(_Clean(item))
         return buf.getvalue()
 
     def print(self, *renderables) -> None:

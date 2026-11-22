@@ -60,6 +60,27 @@ def test_crlf_is_a_line_end_but_a_lone_cr_is_marked():
     assert safe("\x7f") == "^?"
 
 
+def test_several_renderables_print_one_per_line():
+    c, out, _ = make(Theme("dark", color=False, ascii_=True))
+    c.print(Text("a"), Text("b"), "", "c")
+    assert out[0] == "a\nb\n\nc\n"
+
+
+def test_a_renderable_built_by_orch_is_cleaned_too():
+    from rich.console import Group
+
+    c, out, _ = make(Theme("dark", color=False, ascii_=True))
+    c.print(Text("title \x1b[2J end"), Group(Text("in a group \x1b]0;x\x9b"), Text("ok")))
+    assert ESC not in out[0] and "\x9b" not in out[0]
+    assert "title ^[[2J end" in out[0] and "in a group ^[]0;x\\x9b" in out[0]
+
+
+def test_colour_survives_the_cleaning():
+    c, out, _ = make(Theme("dark", ascii_=True))
+    c.print(Text("hi", style="#7AA2F7"))
+    assert "38;2;122;162;247" in out[0]
+
+
 def test_ascii_theme_glyphs_reach_the_screen():
     c, out, _ = make(Theme("dark", color=False, ascii_=True))
     c.line(c.theme.demon_glyph("builder") + " Maxwell")
