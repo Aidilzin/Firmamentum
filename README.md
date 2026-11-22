@@ -157,11 +157,23 @@ The reviewer and the repair agent are told the copied files were added on purpos
 
 ## The shell
 
-Typing `orch` in a terminal opens a shell that stays open, like `claude` or `agy`. It prints the home screen once, then a prompt (`✦ orch practice ›`) and a one-line toolbar (repo, current run and its status, tokens in the last 5h, cooldowns, and `sandbox OFF` in the warning colour for a repo that has it). `orch shell` opens it explicitly. When stdin or stdout is not a terminal, or `ORCH_NO_SHELL=1` is set, `orch` prints the home screen and exits as before; the one-shot commands are unchanged.
+Typing `orch` in a terminal opens a shell that stays open, like `claude` or `agy`. It is inline: no full-screen app, and everything stays in your scrollback. `orch shell` opens it explicitly. When stdin or stdout is not a terminal, or `ORCH_NO_SHELL=1` is set, `orch` prints the home screen and exits as before; the one-shot commands are unchanged.
+
+**What you see.** A framed welcome card is printed once (wordmark, repo, sandbox, tokens in the last 5h, the five demons, `/help for commands`). At the bottom is a bordered input box (`› `) with a one-line status row under it: a hint while idle, then repo, current run and its status, 5h tokens and cooldowns on the right (`sandbox OFF` in the warning colour for a repo that has it). Narrow terminals drop cooldowns, then 5h, then the hint, then the run; the repo always stays. When you press Enter the box disappears and your line is echoed as `› text`, with the output below it. While a run is active the left of the status row will show the working demon with a spinner (the slot exists; the run controller fills it).
+
+**Slash menu.** Typing `/` opens a menu under the box with each command and a one-line description (no descriptions under 60 columns). Commands that only read come first, then the ones that spend quota or remove something, so `/st` highlights `/status`, not `/stop`. Up and down move the highlight (the text you typed is not changed), Esc closes it, and the next character reopens it.
+
+| Key | Menu open | No menu |
+| --- | --- | --- |
+| Enter | The highlighted command name: if the command needs no argument (`/status`, `/runs`, `/usage`, `/help`, `/exit`) it runs at once; if it needs one (`/run`, `/plan`, `/answer`, `/use`, `/ask`, `/sandbox`) it is filled in with a trailing space and waits. The full name already typed runs as typed (`/run` is not turned into `/runs`). In an argument menu (run ids, repos, steps, flags) the highlighted item is filled in and waits; with nothing highlighted the line runs as typed. | Runs the line. |
+| Tab | Fills in the highlighted item (the first when nothing is), with a trailing space for a command name. Never runs anything. | Opens the menu. |
+| Esc | Closes the menu, keeps the text. | |
+
+**Look fallbacks.** `--ascii` (or `/ascii on`, or a console that cannot show the glyphs) draws `+-|` borders, `>` and ASCII glyphs. `NO_COLOR` keeps the shapes with no colour; the chosen menu row is marked with `›` and bold, and no background or reverse video is ever used. The classic Windows console (the PowerShell 5.1 window; neither `WT_SESSION` nor `TERM_PROGRAM` is set) gets square corners `┌┐└┘` because its font has no rounded ones; Windows Terminal and VS Code get rounded.
 
 **Which repo.** If the current folder is inside a repo from `config.yaml`, that repo is used. Otherwise the repo you last chose with `/repo` is used (remembered in `%LOCALAPPDATA%\orch\shell.json`, together with the theme from `/theme`), else the folder itself. Model overrides from `/model` are never saved.
 
-**Typing.** Tab completes commands, flags that are not used yet, run ids (newest first, with their status), `@last`, repo names, the steps of the current run that wait for you, `role=model`, directories and the closed word sets. Grey text from your history is accepted with the right arrow. A line ending in `\` continues on the next line. Ctrl-C clears the line, Ctrl-D leaves. History is `%LOCALAPPDATA%\orch\shell_history` (5,000 lines, never inside a repo).
+**Typing.** Tab completes commands, flags that are not used yet, run ids (newest first, with their status), `@last`, repo names, the steps of the current run that wait for you, `role=model`, directories and the closed word sets. Grey text from your history is accepted with the right arrow. A line ending in `\` continues on the next line (the next box shows `…`). Ctrl-C clears the line, Ctrl-D leaves. History is `%LOCALAPPDATA%\orch\shell_history` (5,000 lines, never inside a repo).
 
 **What works now.** `/help [command]`, `/exit`, `/clear`, `/repo`, `/use`, `/model`, `/theme`, `/ascii`, and the read-only commands `/status /runs /show /diff /clean /usage /cooldowns /doctor /version /sandbox check`. They print the same text as their one-shot twins, with the next steps written as slash commands (`/approve s2`, and `/use <run>, then ...` for a run that is not the current one). `[run]` is an id, a unique prefix, `@last`, or the current run. Text from agents, plans and diffs is shown with control characters made visible (`^[`), so it cannot move the cursor or hide output.
 
