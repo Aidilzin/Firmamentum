@@ -5,20 +5,22 @@ over this module. An expected refusal is raised as `ServiceError`, which carries
 
 from __future__ import annotations
 
+import re
 import threading
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
-from . import sandbox, workspace
+from . import budget, sandbox, versions, workspace
 from .adapters.base import AgentAdapter
 from .config import Config, ResolvedRepo
 from .events import RunEvent
 from .executor import ExecError, ExecOutcome, Executor, check_hidden_tests
 from .merge import MergeError, MergeResult, merge_run
 from .planner import PlannerOutcome, cancelled_outcome, make_plan
-from .runs import RunNotFound, create_run, is_stale, load_meta, load_plan, save_outcome, write_meta
+from .plan import Plan
+from .runs import RunInfo, RunNotFound, create_run, find_run, is_stale, list_runs, load_meta, load_plan, save_outcome, write_meta
 from .view import parse_utc
 
 EXIT_CODES = {"done": 0, "failed": 1, "needs_input": 2, "awaiting_approval": 2, "paused": 3, "rejected": 1, "cancelled": 130}
@@ -131,6 +133,58 @@ def next_actions(meta: dict, run_dir: Path, repo_name: str | None = None) -> lis
     if meta.get("status") == "done" and not meta.get("merged_sha"):
         out.append(act("diff_run", reason="review", alt=act("merge")))
     return out
+
+
+# ---------- reading what is stored ----------
+
+
+def run_list(target: ResolvedRepo) -> list[RunInfo]:
+    """The repo's runs, newest first."""
+    return list_runs(target.path)
+
+
+def stored_plan(target: ResolvedRepo, run_id: str) -> tuple[Path, Plan | None]:
+    """The run folder for an id or unique prefix, and its stored plan (None when the run has none)."""
+    try:
+        run_dir = find_run(target.path, run_id)
+    except RunNotFound as e:
+        raise ServiceError(str(e)) from e
+    return run_dir, load_plan(run_dir)
+
+
+def parse_window(text: str) -> timedelta:
+    """`5h`, `24h`, `7d`, `30m` as a timedelta; ValueError for anything else."""
+    m = re.fullmatch(r"\s*(\d+)\s*([mhd])\s*", text.lower())
+    if not m or int(m.group(1)) == 0:
+        raise ValueError(f"bad --window {text!r}; use a number and m, h or d, e.g. 5h, 24h, 7d")
+    key = {"m": "minutes", "h": "hours", "d": "days"}[m.group(2)]
+    return timedelta(**{key: int(m.group(1))})
+
+
+@dataclass
+class UsageReport:
+    since: datetime
+    agents: list[budget.AgentSummary]
+    models: list[budget.ModelSummary]
+    cancelled: int  # calls cancelled before their tokens were known
+
+
+def usage_report(since: datetime, db_path: Path | None = None) -> UsageReport:
+    return UsageReport(since, budget.summary(since, db_path), budget.summary_by_model(since, db_path),
+                       budget.unknown_token_calls(since, db_path))  # fmt: skip
+
+
+def cooldown_list(db_path: Path | None = None) -> list[budget.Cooldown]:
+    return budget.active_cooldowns(db_path=db_path)
+
+
+def cooldown_clear(agent: str | None = None, db_path: Path | None = None) -> int:
+    return budget.clear_cooldowns(agent, db_path)
+
+
+def version_info() -> list[tuple[str, str]]:
+    """(name, version) for orch, claude and agy, as `orch version` prints them."""
+    return [("orch", versions.orch_version())] + [(n, versions.cli_version(n)) for n in ("claude", "agy")]
 
 
 # ---------- diff, merge, clean ----------
