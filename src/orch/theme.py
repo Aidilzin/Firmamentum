@@ -69,8 +69,31 @@ SYMBOLS: dict[str, tuple[str, str, str]] = {
 }
 
 
+# frame characters: top-left, top-right, bottom-left, bottom-right, horizontal, vertical
+BOXES: dict[str, tuple[str, str, str, str, str, str]] = {
+    "rounded": ("╭", "╮", "╰", "╯", "─", "│"),
+    "square": ("┌", "┐", "└", "┘", "─", "│"),
+    "ascii": ("+", "+", "+", "+", "-", "|"),
+}
+SPINNER_FRAMES = ("·", "✧", "✦", "✧")  # a slow twinkle
+SPINNER_ASCII = (".", "+", "*", "+")
+PROMPT_MARK = ("›", ">")  # unicode, ascii
+
+
 def all_glyphs() -> str:
-    return "".join(d.glyph for d in DEMONS.values()) + "".join(u for u, _, _ in SYMBOLS.values())
+    return (
+        "".join(d.glyph for d in DEMONS.values())
+        + "".join(u for u, _, _ in SYMBOLS.values())
+        + "".join(BOXES["rounded"])
+        + PROMPT_MARK[0]
+    )
+
+
+def console_has_rounded_corners(env: Mapping[str, str], platform: str | None = None) -> bool:
+    """False only in the classic Windows console host (PowerShell 5.1, cmd): its default font has no `╭╮╰╯`.
+    Windows Terminal sets WT_SESSION and VS Code sets TERM_PROGRAM; the classic console sets neither."""
+    platform = sys.platform if platform is None else platform
+    return not (platform == "win32" and not env.get("WT_SESSION") and not env.get("TERM_PROGRAM"))
 
 
 def can_encode(stream=None) -> bool:
@@ -87,10 +110,10 @@ def can_encode(stream=None) -> bool:
 class Theme:
     """A resolved theme: palette plus the colour and ASCII switches."""
 
-    def __init__(self, name: str = "dark", color: bool = True, ascii_: bool = False):
+    def __init__(self, name: str = "dark", color: bool = True, ascii_: bool = False, rounded: bool = True):
         if name not in PALETTES:
             raise ValueError(f"unknown theme {name!r}; valid: {', '.join(THEME_NAMES)}")
-        self.name, self.color, self.ascii = name, color, ascii_
+        self.name, self.color, self.ascii, self.rounded = name, color, ascii_, rounded
         self.palette = PALETTES[name]
 
     def hex(self, attr: str) -> str:
@@ -112,6 +135,20 @@ class Theme:
 
     def demon_style(self, role: str, bold: bool = False) -> str:
         return self.style(DEMONS[role].color, bold)
+
+    # frames, prompt mark, spinner
+    def box_name(self) -> str:
+        return "ascii" if self.ascii else ("rounded" if self.rounded else "square")
+
+    def box(self) -> tuple[str, str, str, str, str, str]:
+        return BOXES[self.box_name()]
+
+    def prompt_mark(self) -> str:
+        return PROMPT_MARK[1] if self.ascii else PROMPT_MARK[0]
+
+    def spinner(self, i: int) -> str:
+        frames = SPINNER_ASCII if self.ascii else SPINNER_FRAMES
+        return frames[i % len(frames)]
 
     # symbols
     def sym(self, key: str) -> str:
@@ -141,6 +178,7 @@ def resolve_theme(
     cfg_theme: str | None = None,
     env: Mapping[str, str] | None = None,
     stream=None,
+    platform: str | None = None,
 ) -> Theme:
     """--theme > ORCH_THEME > config ui.theme > dark. NO_COLOR drops colour; ASCII with --ascii or an unfit encoding."""
     env = os.environ if env is None else env
@@ -149,4 +187,4 @@ def resolve_theme(
     if name not in PALETTES:
         raise ValueError(f"unknown theme {name!r}; valid: {', '.join(THEME_NAMES)}")
     color = not env.get("NO_COLOR")  # https://no-color.org: any non-empty value
-    return Theme(name, color=color, ascii_=cli_ascii or not can_encode(stream))
+    return Theme(name, color=color, ascii_=cli_ascii or not can_encode(stream), rounded=console_has_rounded_corners(env, platform))
