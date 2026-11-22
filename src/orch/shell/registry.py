@@ -48,6 +48,12 @@ class Spec:
     rest_text: bool = False  # the last positional is free text of any length (`/run <task...>`)
     confirm: str | None = None  # the question asked before it runs, when it costs quota or changes something
 
+    @property
+    def needs_argument(self) -> bool:
+        """True when the command cannot do anything without more input: a required positional, or free text at the end
+        (`/answer`). The slash menu fills such a command in and waits instead of running it."""
+        return any(a.required for a in self.positionals) or bool(self.rest_text and self.positionals and self.positionals[-1].kind is ArgKind.TEXT)
+
 
 def index(specs: list[Spec]) -> dict[str, Spec]:
     """Name and aliases to spec. A name used twice is a bug in the table."""
