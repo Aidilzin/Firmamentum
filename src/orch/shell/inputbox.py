@@ -16,23 +16,24 @@ from prompt_toolkit.application import Application
 from prompt_toolkit.application.current import get_app
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.buffer import Buffer
-from prompt_toolkit.completion import Completer
+from prompt_toolkit.completion import Completer, Completion
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.history import History, InMemoryHistory
 from prompt_toolkit.key_binding import KeyBindings, merge_key_bindings
 from prompt_toolkit.key_binding.bindings.auto_suggest import load_auto_suggest_bindings
-from prompt_toolkit.layout import Dimension, HSplit, Layout, Window
+from prompt_toolkit.layout import ConditionalContainer, Dimension, HSplit, Layout, Window
 from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl
 from prompt_toolkit.layout.processors import AppendAutoSuggestion, BeforeInput, Processor, Transformation, TransformationInput
 from prompt_toolkit.styles import DynamicStyle, Style
 
 from ..theme import Theme
 from .frame import round_frame
+from .menu import MENU_ROWS, as_fragments, menu_rows, order_names
+from .registry import REGISTRY
 from .state import ShellSession
 from .toolbar import pt_style, status_row
 
 PLACEHOLDER = "type / for commands"
-STATUS_HEIGHT = 1  # rows the area under the box keeps (the slash menu will use more)
 
 
 class _Placeholder(Processor):
@@ -53,6 +54,9 @@ class InputBox:
         self.ttimeoutlen: float = 0.5  # how long a lone Esc waits to be sure it is not the start of an escape sequence
         self.timeoutlen: float = 1.0
         self.app: Application | None = None  # the application of the line being read (tests look at its screen)
+        self._cs = None  # the CompleteState the menu was last synced to
+        self._items: list[Completion] = []  # what the menu lists, in menu order
+        self._selected: int | None = None  # the highlighted row; the typed text is never changed by moving it
 
     @property
     def theme(self) -> Theme:
@@ -69,6 +73,74 @@ class InputBox:
     def _status(self) -> list[tuple[str, str]]:
         width = get_app().output.get_size().columns
         return status_row(self.shell.glance(), self.shell.activity, self.theme, width, self.clock())
+
+    # ---- the slash menu: state ----
+    @staticmethod
+    def _is_name_menu(buffer: Buffer) -> bool:
+        text = buffer.text
+        return text.startswith("/") and not any(ch.isspace() for ch in text)
+
+    def _sync(self, buffer: Buffer) -> list[Completion]:
+        """The rows the menu lists now (empty: it is closed). A new set of completions resets the highlight: the first row for
+        command names, nothing for arguments, so Enter on an argument runs the line as typed unless you moved."""
+        cs = buffer.complete_state
+        if cs is None or not cs.completions:
+            self._cs, self._items, self._selected = None, [], None
+            return self._items
+        if cs is not self._cs or len(cs.completions) != len(self._items):
+            self._cs = cs
+            if self._is_name_menu(buffer):
+                self._items, self._selected = order_names(cs.completions, buffer.text), 0
+            else:
+                self._items, self._selected = list(cs.completions), None
+        return self._items
+
+    def _menu(self, buffer: Buffer) -> list[tuple[str, str]]:
+        items = self._sync(buffer)
+        width = get_app().output.get_size().columns
+        return as_fragments(menu_rows(items, self._selected, width, self.theme))
+
+    def _move(self, buffer: Buffer, step: int) -> None:
+        items = self._sync(buffer)
+        if not items:
+            return
+        if self._selected is None:
+            self._selected = 0 if step > 0 else len(items) - 1
+        else:
+            self._selected = (self._selected + step) % len(items)
+
+    def _accept(self, buffer: Buffer, completion: Completion) -> bool:
+        """Put `completion` in the line. For a command name, True means it can run as it is (it needs no argument);
+        otherwise a space follows it and the line waits for the rest."""
+        name_menu = self._is_name_menu(buffer)
+        buffer.apply_completion(completion)
+        if not name_menu:
+            return False
+        spec = REGISTRY.get(completion.text.lstrip("/").lower())
+        if spec is not None and not spec.needs_argument:
+            return True
+        buffer.insert_text(" ")
+        return False
+
+    def _enter(self, buffer: Buffer) -> None:
+        items = self._sync(buffer)
+        if items and self._selected is not None:
+            c = items[self._selected]
+            before = buffer.document.text_before_cursor
+            typed = before[len(before) + c.start_position :]
+            if c.text != typed:  # the highlighted item is exactly what is typed already: run the line as typed
+                if self._accept(buffer, c):
+                    buffer.validate_and_handle()  # a command without a required argument runs at once
+                return  # otherwise: filled in, and waiting
+        buffer.validate_and_handle()
+
+    def _tab(self, buffer: Buffer) -> None:
+        items = self._sync(buffer)
+        if items:
+            if self._accept(buffer, items[self._selected if self._selected is not None else 0]):
+                buffer.insert_text(" ")  # Tab only completes: a command that could run is left waiting too
+        else:
+            buffer.start_completion(select_first=False)
 
     # ---- the one entry point ----
     def read(self, mark: str | None = None, *, title: str = "", plain: bool = False) -> str:
@@ -97,14 +169,37 @@ class InputBox:
             ],
         )
         window = Window(control, wrap_lines=True, dont_extend_height=True)
-        status = Window(FormattedTextControl(self._status), height=Dimension(min=STATUS_HEIGHT), dont_extend_height=True)
-        root = HSplit([round_frame(window, lambda: self.theme, lambda: title), status])
+        reserve = 1 if plain else MENU_ROWS  # rows kept under the box so the menu can open without the terminal scrolling
+        menu_open = Condition(lambda: bool(self._sync(buffer)))
+        status = Window(FormattedTextControl(self._status), height=Dimension(min=reserve), dont_extend_height=True)
+        menu = Window(FormattedTextControl(lambda: self._menu(buffer)), height=Dimension(min=reserve), dont_extend_height=True)
+        root = HSplit([
+            round_frame(window, lambda: self.theme, lambda: title),
+            ConditionalContainer(menu, filter=menu_open),
+            ConditionalContainer(status, filter=~menu_open),
+        ])  # fmt: skip
 
         kb = KeyBindings()
 
         @kb.add("enter")
         def _(event) -> None:
-            buffer.validate_and_handle()
+            self._enter(buffer)
+
+        @kb.add("tab", filter=Condition(lambda: not plain))
+        def _(event) -> None:
+            self._tab(buffer)
+
+        @kb.add("down", filter=menu_open)
+        def _(event) -> None:
+            self._move(buffer, 1)
+
+        @kb.add("up", filter=menu_open)
+        def _(event) -> None:
+            self._move(buffer, -1)
+
+        @kb.add("escape", filter=menu_open, eager=True)
+        def _(event) -> None:
+            buffer.complete_state = None  # the next typed character opens the menu again
 
         @kb.add("c-c")
         def _(event) -> None:
