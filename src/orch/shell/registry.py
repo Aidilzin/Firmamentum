@@ -1,6 +1,7 @@
 """What a slash command looks like: the types the parser, completion and /help all read.
 
-The table of real commands is `COMMANDS` at the bottom of this module."""
+The table of real commands is `COMMANDS` at the bottom of this module. Every flag of a quick or run command is a flag
+of its one-shot twin (a test checks that), so the two cannot drift apart."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ class ArgKind(Enum):
 
     RUN = "run"  # a run id prefix of the session repo, or @last
     REPO = "repo"  # a configured repo name
+    STEP = "step id"  # any step of the current run
     STEP_WAITING = "step"  # a step of the current run that waits for you
     ROLE_MODEL = "role=model"
     PATH = "path"
@@ -31,6 +33,7 @@ class Arg:
     name: str = ""  # shown in usage and help, e.g. `run`
     required: bool = False
     repeatable: bool = False  # a flag that may be given more than once
+    choices: tuple[str, ...] = ()  # a closed set of words (completion offers exactly these)
 
 
 @dataclass(frozen=True)
@@ -55,3 +58,67 @@ def index(specs: list[Spec]) -> dict[str, Spec]:
                 raise ValueError(f"command name {name!r} is registered twice")
             out[name] = spec
     return out
+
+
+# ---- the table ----
+
+_RUN = Arg(ArgKind.RUN, "run")
+_STEP = Arg(ArgKind.STEP_WAITING, "step")
+_REPO_FLAG = {"--repo": Arg(ArgKind.REPO, "repo")}
+_MODEL_FLAG = {"--model": Arg(ArgKind.ROLE_MODEL, "role=model", repeatable=True)}
+_HIDDEN_FLAG = {"--hidden-tests": Arg(ArgKind.PATH, "dir")}
+_TASK = Arg(ArgKind.TEXT, "task", required=True)
+
+COMMANDS: list[Spec] = [
+    # runs that cost quota: the run controller (Phase 6b step 6) executes these
+    Spec("run", "plan and execute a task", "/run <task...> [--scout] [--model role=m]... [--hidden-tests DIR] [--repo R]", "run",
+         positionals=(_TASK,), flags={"--scout": None, **_MODEL_FLAG, **_HIDDEN_FLAG, **_REPO_FLAG}, rest_text=True,
+         confirm="This plans and builds with the models above and uses plan quota."),
+    Spec("plan", "ask the planner for a plan", "/plan <task...> [--scout] [--model role=m]... [--repo R]", "run",
+         positionals=(_TASK,), flags={"--scout": None, **_MODEL_FLAG, **_REPO_FLAG}, rest_text=True,
+         confirm="This makes one planner call and uses plan quota."),
+    Spec("exec", "execute a stored plan", "/exec [run] [--model role=m]... [--hidden-tests DIR] [--repo R]", "run",
+         positionals=(_RUN,), flags={**_MODEL_FLAG, **_HIDDEN_FLAG, **_REPO_FLAG}),
+    Spec("resume", "continue a stopped run", "/resume [run] [--force] [--model role=m]... [--repo R]", "run",
+         positionals=(_RUN,), flags={"--force": None, **_MODEL_FLAG, **_REPO_FLAG}),
+    Spec("approve", "approve a step that waits", "/approve [step] [--retry] [--model role=m]... [--repo R]", "run",
+         positionals=(_STEP,), flags={"--retry": None, **_MODEL_FLAG, **_REPO_FLAG}),
+    Spec("answer", "answer a question", "/answer [step] <text...> [--model role=m]... [--repo R]", "run",
+         positionals=(_STEP, Arg(ArgKind.TEXT, "text")), flags={**_MODEL_FLAG, **_REPO_FLAG}, rest_text=True),
+    Spec("reject", "reject a step and stop the run", "/reject [step] [--repo R]", "run",
+         positionals=(_STEP,), flags=_REPO_FLAG, confirm="Reject this step and stop the run?"),
+    Spec("merge", "test and merge the run's branch", "/merge [run] [--allow-main] [--repo R]", "run",
+         positionals=(_RUN,), flags={"--allow-main": None, **_REPO_FLAG}, confirm="Merge into the current branch if the tests pass? Never pushes."),
+    Spec("ask", "one call to one agent", "/ask --agent claude|agy [--model m] <prompt...>", "run",
+         positionals=(Arg(ArgKind.TEXT, "prompt", required=True),),
+         flags={"--agent": Arg(ArgKind.AGENT, "agent", choices=("claude", "agy")), "--model": Arg(ArgKind.TEXT, "model")},
+         rest_text=True, confirm="This makes one call and uses plan quota."),
+    Spec("stop", "stop the active run", "/stop", "run"),
+    # reading what is stored: nothing here costs quota
+    Spec("status", "the full status of a run", "/status [run] [--repo R]", "quick", positionals=(_RUN,), flags=_REPO_FLAG),
+    Spec("runs", "runs of the repo, newest first", "/runs [--repo R]", "quick", flags=_REPO_FLAG),
+    Spec("show", "a stored plan", "/show [run] [--repo R]", "quick", positionals=(_RUN,), flags=_REPO_FLAG),
+    Spec("diff", "the diff of a run or one step", "/diff [run] [--step sN] [--repo R]", "quick",
+         positionals=(_RUN,), flags={"--step": Arg(ArgKind.STEP, "step"), **_REPO_FLAG}),
+    Spec("clean", "remove a run's worktree", "/clean [run] [--repo R]", "quick", positionals=(_RUN,), flags=_REPO_FLAG),
+    Spec("usage", "tokens used per agent and model", "/usage [--window 5h] [--days N]", "quick",
+         flags={"--window": Arg(ArgKind.WINDOW, "window"), "--days": Arg(ArgKind.TEXT, "days")}),
+    Spec("cooldowns", "usage-limit cooldowns", "/cooldowns [--clear [agent]]", "quick",
+         positionals=(Arg(ArgKind.AGENT, "agent", choices=("claude", "agy")),), flags={"--clear": None}),
+    Spec("doctor", "check the setup", "/doctor [--live]", "quick", flags={"--live": None}),
+    Spec("version", "orch, claude and agy versions", "/version", "quick"),
+    Spec("sandbox", "the Docker sandbox: check, or test by hand", "/sandbox check|test [--repo R] [--src DIR] [--retest] [--timeout S] [--probe]",
+         "quick", positionals=(Arg(ArgKind.TEXT, "check|test", required=True, choices=("check", "test")),),
+         flags={**_REPO_FLAG, "--src": Arg(ArgKind.PATH, "dir"), "--retest": None, "--timeout": Arg(ArgKind.TEXT, "seconds"), "--probe": None}),
+    # the shell itself
+    Spec("use", "make a run the current one", "/use <run>", "session", positionals=(Arg(ArgKind.RUN, "run", required=True),)),
+    Spec("repo", "show or change the repo", "/repo [name|path]", "session", positionals=(Arg(ArgKind.REPO, "name|path"),)),
+    Spec("model", "model overrides for later runs", "/model [role=model ...] | reset", "session",
+         positionals=(Arg(ArgKind.ROLE_MODEL, "role=model"),), rest_text=True),
+    Spec("theme", "dark or light", "/theme [dark|light]", "session", positionals=(Arg(ArgKind.THEME, "theme", choices=("dark", "light")),)),
+    Spec("ascii", "ASCII glyphs on or off", "/ascii [on|off]", "session", positionals=(Arg(ArgKind.ONOFF, "on|off", choices=("on", "off")),)),
+    Spec("clear", "clear the screen", "/clear", "session"),
+    Spec("help", "this list, or one command", "/help [command]", "session", positionals=(Arg(ArgKind.COMMAND, "command"),)),
+    Spec("exit", "leave the shell (also Ctrl-D)", "/exit", "session", aliases=("quit",)),
+]
+REGISTRY: dict[str, Spec] = index(COMMANDS)

@@ -30,7 +30,7 @@ def test_ctrl_c_clears_the_line_and_the_loop_goes_on(tmp_path):
 
 def test_unknown_command_and_free_text(tmp_path):
     said = drive(make_session(tmp_path), "/nope\rmake slugify keep digits\r/exit\r")
-    assert "Unknown command: /nope" in said[0]
+    assert "Unknown command /nope." in said[0]
     assert "later step" in said[1]
 
 
@@ -41,7 +41,7 @@ def test_empty_line_is_ignored(tmp_path):
 def test_backslash_continues_the_line(tmp_path):
     # "/ex" + "it" are joined with a space, so this is the unknown command "/ex it", not /exit
     said = drive(make_session(tmp_path), "/ex\\\r\\\rit\r/exit\r")
-    assert len(said) == 1 and "Unknown command: /ex." in said[0]
+    assert len(said) == 1 and "Unknown command /ex." in said[0]
 
 
 def test_prompt_shows_the_repo_and_the_ascii_glyph(tmp_path):

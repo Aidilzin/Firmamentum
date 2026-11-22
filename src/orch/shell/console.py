@@ -16,6 +16,7 @@ from typing import Callable
 
 from prompt_toolkit import print_formatted_text
 from prompt_toolkit.formatted_text import ANSI
+from prompt_toolkit.shortcuts import clear as clear_terminal
 from rich.console import Console
 from rich.text import Text
 
@@ -41,10 +42,12 @@ def _write_ansi(s: str) -> None:
 
 
 class ShellConsole:
-    def __init__(self, get_theme: Callable[[], Theme], write: Callable[[str], None] | None = None, width: int | None = None) -> None:
+    def __init__(self, get_theme: Callable[[], Theme], write: Callable[[str], None] | None = None, width: int | None = None,
+                 clear: Callable[[], None] | None = None) -> None:  # fmt: skip
         self._get_theme = get_theme
         self._write = write or _write_ansi
         self._width = width
+        self._clear = clear or (lambda: (None if write else clear_terminal()))  # with a test's `write` there is no screen to clear
 
     @property
     def theme(self) -> Theme:
@@ -72,6 +75,10 @@ class ShellConsole:
 
     def lines(self, texts: list[str], attr: str | None = None) -> None:
         self.line("\n".join(texts), attr)
+
+    def clear(self) -> None:
+        """Clear the screen only: not the history, not the run."""
+        self._clear()
 
     def error(self, message: str) -> None:
         self.line(f"Error: {message}", "error")

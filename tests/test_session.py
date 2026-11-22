@@ -168,3 +168,20 @@ def test_default_config_path_follows_orch_config(cfgfile, monkeypatch):
     monkeypatch.setenv("ORCH_CONFIG", str(cfgfile))
     assert Session().config_path == cfgfile
     assert os.environ["ORCH_CONFIG"] == str(cfgfile)
+
+
+def test_set_ascii_keeps_the_chosen_theme(cfgfile):
+    s = _session(cfgfile, theme="light")
+    s.set_ascii(True)
+    assert s.theme.name == "light" and s.theme.ascii is True
+    s.set_ascii(False)
+    assert s.theme.name == "light"
+
+
+def test_theme_chosen_is_true_for_a_name_or_the_environment(cfgfile):
+    assert _session(cfgfile).theme_chosen is False
+    assert _session(cfgfile, theme="dark").theme_chosen is True
+    assert Session(config_path=cfgfile, env={"ORCH_THEME": "light"}).theme_chosen is True
+    s = _session(cfgfile)
+    s.set_theme("light")
+    assert s.theme_chosen is True

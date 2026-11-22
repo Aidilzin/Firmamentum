@@ -6,21 +6,19 @@ from typing import Callable
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.application import create_app_session
-from prompt_toolkit.history import FileHistory
+from prompt_toolkit.history import FileHistory, InMemoryHistory
 from prompt_toolkit.patch_stdout import patch_stdout
 
 from .. import home as home_mod
 from ..session import Session
 from .console import ShellConsole
+from .dispatch import Confirm, dispatch
+from .parse import parse_line
+from .registry import REGISTRY
 from .state import ShellSession
 from .toolbar import TOOLBAR_STYLE, toolbar_text
 
 MAX_HISTORY = 5000
-HELP = """\
-/help   this list
-/exit   leave the shell (also /quit and Ctrl-D)
-
-Ctrl-C clears the line you are typing."""
 
 
 class CappedFileHistory(FileHistory):
@@ -47,20 +45,9 @@ def prompt_message(shell: ShellSession) -> list[tuple[str, str]]:
     return [("", f"{glyph} orch {shell.repo_label()} › ")]
 
 
-def handle_line(shell: ShellSession, text: str, console: ShellConsole) -> bool:
+def handle_line(shell: ShellSession, text: str, console: ShellConsole, confirm: Confirm = lambda question: False) -> bool:
     """Run one logical input line. False means leave the shell."""
-    text = text.strip()
-    if not text:
-        return True
-    if text in ("/exit", "/quit"):
-        return False
-    if text == "/help":
-        console.line(HELP)
-    elif text.startswith("/"):
-        console.line(f"Unknown command: {text.split()[0]}. Try /help.", "warning")
-    else:
-        console.line("Running a task from the shell comes in a later step. Use /help.", "warning")
-    return True
+    return dispatch(shell, parse_line(text, REGISTRY), console, confirm)
 
 
 def _read(ps: PromptSession, shell: ShellSession) -> str:
@@ -89,6 +76,14 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             bottom_toolbar=lambda: toolbar_text(shell.glance(), session.theme),
             style=TOOLBAR_STYLE,
         )
+        answers = PromptSession(history=InMemoryHistory())  # [y/N] answers stay out of the command history
+
+        def confirm(question: str) -> bool:
+            try:
+                return answers.prompt([("", f"{question} [y/N] ")]).strip().lower() in ("y", "yes")
+            except (KeyboardInterrupt, EOFError):
+                return False  # the default is No
+
         while True:
             try:
                 text = _read(ps, shell)
@@ -97,7 +92,7 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             except EOFError:  # Ctrl-D
                 break
             try:
-                if not handle_line(shell, text, console):
+                if not handle_line(shell, text, console, confirm):
                     break
             except KeyboardInterrupt:
                 console.line("interrupted", "warning")

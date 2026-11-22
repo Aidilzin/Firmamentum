@@ -1,9 +1,11 @@
-"""What the shell keeps beside the `Session`: the current run, where the history lives and the toolbar's cached numbers.
+"""What the shell keeps beside the `Session`: the current run, what is remembered between launches and the toolbar numbers.
 
 Owned by the main thread, like the `Session` it wraps."""
 
 from __future__ import annotations
 
+import json
+import os
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -13,20 +15,78 @@ from .. import budget
 from ..config import ConfigError
 from ..runs import RunNotFound, find_run, is_stale, list_runs, load_meta
 from ..session import Session
+from ..theme import THEME_NAMES
 from .toolbar import ToolbarData
 
 HISTORY_FILE = "shell_history"  # next to usage.db, never inside a repo
+PREFS_FILE = "shell.json"  # the last repo and theme; model overrides are never saved
 GLANCE_TTL_S = 30.0  # the toolbar never runs a query more often than this
+
+
+def load_prefs(path: Path) -> dict:
+    """The remembered settings; a missing, unreadable or wrongly shaped file is an empty one."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_prefs(path: Path, prefs: dict) -> None:
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(prefs, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:  # forgetting a preference is not worth stopping the shell
+        tmp.unlink(missing_ok=True)
 
 
 class ShellSession:
     def __init__(self, session: Session, clock: Callable[[], float] = time.monotonic) -> None:
         self.session = session
         self.history_path: Path = session.db_path.parent / HISTORY_FILE
+        self.prefs_path: Path = session.db_path.parent / PREFS_FILE
         self._clock = clock
         self._glance: tuple[float, ToolbarData] | None = None
-        self.run_id: str | None = self._newest_run()
+        self._choose_launch_repo_and_theme()
+        self.run_id: str | None = self.newest_run()
 
+    # ---- what is remembered ----
+    def _choose_launch_repo_and_theme(self) -> None:
+        """The repo: the configured repo the current folder is in (the deepest one), else the remembered repo, else the folder.
+        The theme: the remembered one, unless --theme or ORCH_THEME chose one."""
+        prefs = load_prefs(self.prefs_path)
+        if not self._repo_from_cwd():
+            saved = prefs.get("repo")
+            if isinstance(saved, str) and saved:
+                try:
+                    self.session.repo(saved)  # still there and still valid?
+                    self.session.set_repo(saved)
+                except ConfigError:
+                    pass
+        saved_theme = prefs.get("theme")
+        if saved_theme in THEME_NAMES and not self.session.theme_chosen:
+            self.session.set_theme(saved_theme)
+
+    def _repo_from_cwd(self) -> bool:
+        cfg = self.session.config_or_none
+        if cfg is None:
+            return False
+        cwd, best = self.session.cwd, None
+        for name, r in cfg.repos.items():
+            root = (cfg.base_dir / r.path).resolve()
+            if (cwd == root or root in cwd.parents) and (best is None or len(root.parts) > len(best[1].parts)):
+                best = (name, root)
+        if best is None:
+            return False
+        self.session.set_repo(best[0])
+        return True
+
+    def remember(self, **values: str) -> None:
+        save_prefs(self.prefs_path, {**load_prefs(self.prefs_path), **values})
+
+    # ---- repo and runs ----
     def repo_label(self) -> str:
         """The configured name of the session repo, else its folder name; `?` when the config cannot be read."""
         try:
@@ -35,12 +95,29 @@ class ShellSession:
             return "?"
         return r.name or r.path.name
 
-    def _newest_run(self) -> str | None:
+    def newest_run(self) -> str | None:
         try:
             runs = list_runs(self.session.repo().path)
         except ConfigError:
             return None
         return runs[0].run_id if runs else None
+
+    def find_run_dir(self, token: str | None, repo_arg: str | None = None) -> Path:
+        """The run folder for `token`: an id or unique prefix, `@last` (the newest), or None for the current run.
+        Raises RunNotFound with a message that says what to do."""
+        repo = self.session.repo(repo_arg)
+        if token == "@last":
+            runs = list_runs(repo.path)
+            if not runs:
+                raise RunNotFound(f"no runs in {repo.name or repo.path}")
+            return runs[0].path
+        if token is None:
+            if repo_arg:  # the current run belongs to the session repo
+                raise RunNotFound("give a run id or @last when you use --repo")
+            if not self.run_id:
+                raise RunNotFound("no current run; /runs lists them, /use <run> picks one")
+            token = self.run_id
+        return find_run(repo.path, token)
 
     # ---- toolbar numbers ----
     def invalidate(self) -> None:
