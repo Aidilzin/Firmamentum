@@ -16,7 +16,7 @@ from ..config import ConfigError
 from ..runs import RunNotFound, find_run, is_stale, list_runs, load_meta
 from ..session import Session
 from ..theme import THEME_NAMES
-from .toolbar import ToolbarData
+from .toolbar import Activity, ToolbarData
 
 HISTORY_FILE = "shell_history"  # next to usage.db, never inside a repo
 PREFS_FILE = "shell.json"  # the last repo and theme; model overrides are never saved
@@ -49,6 +49,7 @@ class ShellSession:
         self.prefs_path: Path = session.db_path.parent / PREFS_FILE
         self._clock = clock
         self._glance: tuple[float, ToolbarData] | None = None
+        self.activity: Activity | None = None  # set by the run controller while a run works; shown in the status row
         self._choose_launch_repo_and_theme()
         self.run_id: str | None = self.newest_run()
 
