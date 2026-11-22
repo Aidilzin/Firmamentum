@@ -108,3 +108,30 @@ def test_nothing_in_the_shell_package_prints_except_the_console():
             if not row.lstrip().startswith("#") and FORBIDDEN.search(row):
                 offenders.append(f"{f.name}:{n}: {row.strip()}")
     assert offenders == []
+
+
+def test_echo_is_a_blank_line_then_a_dim_mark_and_the_text():
+    c, out, _ = make(Theme("dark", color=False))
+    c.echo("/status")
+    assert out == ["\n› /status\n"]
+    c2, out2, _ = make(Theme("dark", color=False, ascii_=True))
+    c2.echo("x")
+    assert out2 == ["\n> x\n"]
+
+
+def test_echo_uses_its_own_sink_when_given_and_makes_control_characters_visible():
+    said, echoed = [], []
+    c = ShellConsole(lambda: Theme("dark", color=False, ascii_=True), write=said.append, width=60, echo_write=echoed.append)
+    c.echo("a\x1b[31mb")
+    assert said == [] and echoed == ["\n> a^[[31mb\n"]
+
+
+def test_demon_line_has_glyph_and_name_and_hangs_wrapped_text():
+    c, out, _ = make(Theme("dark", color=False, ascii_=True), width=30)
+    c.demon("builder", "one two three four five six seven eight nine ten")
+    lines = out[0].splitlines()
+    assert lines[0].startswith("# Maxwell  one two") and len(lines) > 1
+    assert all(line.startswith(" " * 10) for line in lines[1:])  # wrapped text hangs under the text, not under the name
+    c2, out2, _ = make(Theme("dark"), width=60)
+    c2.demon("planner", "hi")
+    assert "38;2;122;162;247" in out2[0]  # Laplace's colour

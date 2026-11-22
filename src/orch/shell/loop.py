@@ -4,20 +4,18 @@ from __future__ import annotations
 
 from typing import Callable
 
-from prompt_toolkit import PromptSession
 from prompt_toolkit.application import create_app_session
-from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
-from prompt_toolkit.history import FileHistory, InMemoryHistory
+from prompt_toolkit.history import FileHistory
 from prompt_toolkit.patch_stdout import patch_stdout
 
 from ..session import Session
 from .complete import OrchCompleter
 from .console import ShellConsole
 from .dispatch import dispatch
+from .inputbox import InputBox
 from .parse import parse_line
 from .registry import REGISTRY
 from .state import ShellSession
-from .toolbar import TOOLBAR_STYLE, toolbar_text
 from .types import Confirm
 from .welcome import welcome_card, welcome_data
 
@@ -43,22 +41,17 @@ class CappedFileHistory(FileHistory):
                     f.write(("+" + line + "\n").encode("utf-8"))
 
 
-def prompt_message(shell: ShellSession) -> list[tuple[str, str]]:
-    glyph = shell.session.theme.demon_glyph("planner")
-    return [("", f"{glyph} orch {shell.repo_label()} › ")]
-
-
 def handle_line(shell: ShellSession, text: str, console: ShellConsole, confirm: Confirm = lambda question: False) -> bool:
     """Run one logical input line. False means leave the shell."""
     return dispatch(shell, parse_line(text, REGISTRY), console, confirm)
 
 
-def _read(ps: PromptSession, shell: ShellSession) -> str:
+def _read(box: InputBox) -> str:
     """One logical line: a line ending in a backslash continues on the next line."""
-    parts = [ps.prompt(prompt_message(shell))]
+    parts = [box.read()]
     while parts[-1].rstrip().endswith("\\"):
         parts[-1] = parts[-1].rstrip()[:-1].rstrip()
-        parts.append(ps.prompt([("", "  … ")]))
+        parts.append(box.read(".." if box.theme.ascii else "…"))
     return " ".join(p for p in parts if p)
 
 
@@ -66,36 +59,33 @@ def _show_welcome(shell: ShellSession, console: ShellConsole) -> None:
     console.print(welcome_card(welcome_data(shell), shell.session.theme, console.width))
 
 
-def run_shell(session: Session, *, input=None, output=None, write: Callable[[str], None] | None = None, show_home: bool = True) -> int:
+def run_shell(session: Session, *, input=None, output=None, write: Callable[[str], None] | None = None, show_home: bool = True,
+              echo_write: Callable[[str], None] | None = None) -> int:  # fmt: skip
     shell = ShellSession(session)
-    console = ShellConsole(lambda: session.theme, write=write)
+    console = ShellConsole(lambda: session.theme, write=write, echo_write=echo_write)
     if show_home:
         _show_welcome(shell, console)
-    # the app session carries the injected input and output to PromptSession and to patch_stdout alike
+    # the app session carries the injected input and output to the input box and to patch_stdout alike
     with create_app_session(input=input, output=output), patch_stdout(raw=True):
-        ps = PromptSession(
-            history=CappedFileHistory(shell.history_path),
-            completer=OrchCompleter(shell),
-            complete_while_typing=True,
-            auto_suggest=AutoSuggestFromHistory(),  # grey ghost text from history; the right arrow accepts it
-            bottom_toolbar=lambda: toolbar_text(shell.glance(), session.theme),
-            style=TOOLBAR_STYLE,
-        )
-        answers = PromptSession(history=InMemoryHistory())  # [y/N] answers stay out of the command history
+        box = InputBox(shell, CappedFileHistory(shell.history_path), OrchCompleter(shell))
 
         def confirm(question: str) -> bool:
             try:
-                return answers.prompt([("", f"{question} [y/N] ")]).strip().lower() in ("y", "yes")
+                answer = box.read(plain=True, title=f"{question} [y/N]").strip()
             except (KeyboardInterrupt, EOFError):
                 return False  # the default is No
+            console.line(f"{question} [y/N] {answer}", "dim")  # the box is erased; keep the question and the answer in scrollback
+            return answer.lower() in ("y", "yes")
 
         while True:
             try:
-                text = _read(ps, shell)
+                text = _read(box)
             except KeyboardInterrupt:  # Ctrl-C clears the line
                 continue
             except EOFError:  # Ctrl-D
                 break
+            if text.strip():
+                console.echo(text)
             try:
                 if not handle_line(shell, text, console, confirm):
                     break

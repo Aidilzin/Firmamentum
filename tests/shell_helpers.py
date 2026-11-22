@@ -57,8 +57,9 @@ def make_session(tmp_path, repos: dict[str, str] | None = None, cwd=None, repo_o
     return Session(config_path=cfg, cwd=cwd or tmp_path, db_path=tmp_path / "usage.db", ascii_=True, **kw)
 
 
-def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool = False) -> list[str]:
-    """Type `keys` (use \r for Enter) into the shell; returns what it wrote, one string per console print.
+def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool = False, echoes: list[str] | None = None) -> list[str]:
+    """Type `keys` (use \r for Enter) into the shell; returns what it wrote, one string per console print. The echoed
+    input lines are not in it; pass a list as `echoes` to get them.
     `keys` may be a list of (seconds to wait first, text) for input that must arrive in steps, as a suggestion needs.
     The loop must see /exit (or Ctrl-D) in `keys`: a pipe that is never closed would block it forever."""
     chunks = [(0.0, keys)] if isinstance(keys, str) else keys
@@ -73,7 +74,8 @@ def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool
 
         feeder = threading.Thread(target=feed, daemon=True)
         feeder.start()
-        run_shell(session, input=pipe, output=DummyOutput(), write=said.append, show_home=show_home)
+        sink = echoes if echoes is not None else []
+        run_shell(session, input=pipe, output=DummyOutput(), write=said.append, show_home=show_home, echo_write=sink.append)
         feeder.join(timeout=5)
     return said
 
@@ -125,3 +127,49 @@ def render_container(container, width: int = 80, height: int = 5) -> list[str]:
             screen = Screen(default_char=Char(" "))
             container.write_to_screen(screen, MouseHandlers(), WritePosition(0, 0, width, height), "", False, None)
             return ["".join(screen.data_buffer[y][x].char for x in range(width)).rstrip() for y in range(height)]
+
+
+def screen_lines(screen, columns: int) -> list[str]:
+    rows = max(screen.data_buffer) + 1 if screen.data_buffer else 0
+    return ["".join(screen.data_buffer[y][x].char for x in range(columns)).rstrip() for y in range(rows)]
+
+
+def type_into_box(session: Session, typed: str, final: str = "\r", size: tuple[int, int] = (24, 80), setup=None, wait: float = 0.4):
+    """Open one input box on a pipe, type `typed`, wait until it has drawn, copy its screen, then send `final`.
+    Returns (what read() returned or the exception it raised, the screen's lines, the raw output text)."""
+    import io
+
+    from prompt_toolkit.application import create_app_session
+    from prompt_toolkit.data_structures import Size
+    from prompt_toolkit.output import ColorDepth
+    from prompt_toolkit.history import InMemoryHistory
+    from prompt_toolkit.output.vt100 import Vt100_Output
+
+    from orch.shell.complete import OrchCompleter
+    from orch.shell.inputbox import InputBox
+
+    raw = io.StringIO()
+    out = Vt100_Output(raw, lambda: Size(*size), term="xterm", default_color_depth=ColorDepth.TRUE_COLOR, enable_cpr=False)
+    shots: list[list[str]] = []
+    shell = ShellSession(session)
+    box = InputBox(shell, InMemoryHistory(), OrchCompleter(shell))
+    box.ttimeoutlen = 0.05
+    if setup:
+        setup(box, shell)
+    with create_pipe_input() as pipe, create_app_session(input=pipe, output=out):
+
+        def feed() -> None:
+            time.sleep(0.2)
+            pipe.send_text(typed)
+            time.sleep(wait)
+            shots.append(screen_lines(box.app.renderer.last_rendered_screen, size[1]))
+            pipe.send_text(final)
+
+        t = threading.Thread(target=feed, daemon=True)
+        t.start()
+        try:
+            result = box.read()
+        except BaseException as e:  # KeyboardInterrupt and EOFError are results here
+            result = e
+        t.join(timeout=5)
+    return result, shots[0] if shots else [], raw.getvalue()

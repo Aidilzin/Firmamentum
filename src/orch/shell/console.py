@@ -19,9 +19,10 @@ from prompt_toolkit.formatted_text import ANSI
 from prompt_toolkit.shortcuts import clear as clear_terminal
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.segment import Segment
+from rich.table import Table
 from rich.text import Text
 
-from ..theme import Theme
+from ..theme import Theme, demon_name
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")  # everything but \n and \t
 
@@ -56,9 +57,10 @@ def _write_ansi(s: str) -> None:
 
 class ShellConsole:
     def __init__(self, get_theme: Callable[[], Theme], write: Callable[[str], None] | None = None, width: int | None = None,
-                 clear: Callable[[], None] | None = None) -> None:  # fmt: skip
+                 clear: Callable[[], None] | None = None, echo_write: Callable[[str], None] | None = None) -> None:  # fmt: skip
         self._get_theme = get_theme
         self._write = write or _write_ansi
+        self._write_echo = echo_write or self._write  # a test can tell the echoed input lines from the output
         self._width = width
         self._clear = clear or (lambda: (None if write else clear_terminal()))  # with a test's `write` there is no screen to clear
 
@@ -87,6 +89,26 @@ class ShellConsole:
 
     def print(self, *renderables) -> None:
         self._write(self.render(*renderables))
+
+    def echo(self, text: str) -> None:
+        """The line the user typed, kept in scrollback after the input box is erased: a blank line, then a dim mark and the text."""
+        theme = self.theme
+        t = Text()
+        t.append(theme.prompt_mark() + " ", style=theme.style("dim"))
+        t.append(safe(text), style=theme.style("text"))
+        self._write_echo(self.render(Text(""), t))
+
+    def demon(self, role: str, text: str) -> None:
+        """A line from a demon: its glyph and name in its colour, the text beside them (wrapped text hangs under the text)."""
+        theme = self.theme
+        head = Text()
+        head.append(theme.demon_glyph(role) + " ", style=theme.demon_style(role, bold=True))
+        head.append(demon_name(role), style=theme.demon_style(role, bold=True))
+        grid = Table.grid(padding=(0, 2))
+        grid.add_column(no_wrap=True)
+        grid.add_column()
+        grid.add_row(head, Text(safe(text), style=theme.style("text")))
+        self.print(grid)
 
     def line(self, text: str, attr: str | None = None, bold: bool = False) -> None:
         """One piece of (possibly multi-line) untrusted text, in a palette colour when `attr` is given."""
