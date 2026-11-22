@@ -58,14 +58,3 @@ def test_the_shell_exit_code_is_passed_on(tmp_path, monkeypatch):
 def test_a_subcommand_never_opens_the_shell(tmp_path, monkeypatch, opened):
     r = _run(tmp_path, monkeypatch, ["version"], terminal=True)
     assert r.exit_code == 0 and opened == []
-
-
-def test_the_shell_home_screen_uses_slash_commands(tmp_path):
-    from orch import home as home_mod
-    from orch.theme import Theme
-
-    d = home_mod.HomeData(repos=["demo"], example_repo="demo")
-    plain = "\n".join(str(t) for t in home_mod.render_home(d, Theme("dark", ascii_=True)))
-    slash = "\n".join(str(t) for t in home_mod.render_home(d, Theme("dark", ascii_=True), shell=True))
-    assert "orch plan" in plain and "/status" not in plain
-    assert "/status" in slash and "orch plan" not in slash and "--repo" not in slash

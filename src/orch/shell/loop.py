@@ -10,7 +10,6 @@ from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.history import FileHistory, InMemoryHistory
 from prompt_toolkit.patch_stdout import patch_stdout
 
-from .. import home as home_mod
 from ..session import Session
 from .complete import OrchCompleter
 from .console import ShellConsole
@@ -20,6 +19,7 @@ from .registry import REGISTRY
 from .state import ShellSession
 from .toolbar import TOOLBAR_STYLE, toolbar_text
 from .types import Confirm
+from .welcome import welcome_card, welcome_data
 
 MAX_HISTORY = 5000
 
@@ -62,16 +62,15 @@ def _read(ps: PromptSession, shell: ShellSession) -> str:
     return " ".join(p for p in parts if p)
 
 
-def _show_home(session: Session, console: ShellConsole) -> None:
-    data = home_mod.build_home(session.config_or_none, session.db_path, config_error=session.config_error)
-    console.print(*home_mod.render_home(data, session.theme, shell=True))
+def _show_welcome(shell: ShellSession, console: ShellConsole) -> None:
+    console.print(welcome_card(welcome_data(shell), shell.session.theme, console.width))
 
 
 def run_shell(session: Session, *, input=None, output=None, write: Callable[[str], None] | None = None, show_home: bool = True) -> int:
     shell = ShellSession(session)
     console = ShellConsole(lambda: session.theme, write=write)
     if show_home:
-        _show_home(session, console)
+        _show_welcome(shell, console)
     # the app session carries the injected input and output to PromptSession and to patch_stdout alike
     with create_app_session(input=input, output=output), patch_stdout(raw=True):
         ps = PromptSession(
