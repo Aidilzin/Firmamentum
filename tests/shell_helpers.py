@@ -24,21 +24,21 @@ def no_real_cli(monkeypatch):
     monkeypatch.setattr(antigravity, "run_process", boom)
 
 
-def make_config(tmp_path, repos: dict[str, str] | None = None):
+def make_config(tmp_path, repos: dict[str, str] | None = None, repo_options: dict | None = None):
     """A config.yaml in tmp_path; `repos` maps a name to a folder name made under tmp_path."""
     data = yaml.safe_load((default_config_path().parent / "config.yaml").read_text(encoding="utf-8"))
     repos = {"demo": "proj"} if repos is None else repos
     data["repos"] = {}
     for name, folder in repos.items():
         (tmp_path / folder).mkdir(exist_ok=True)
-        data["repos"][name] = {"path": folder, "test_command": "pytest -q"}
+        data["repos"][name] = {"path": folder, "test_command": "pytest -q", **(repo_options or {})}
     f = tmp_path / "config.yaml"
     f.write_text(yaml.safe_dump(data), encoding="utf-8")
     return f
 
 
-def make_session(tmp_path, repos: dict[str, str] | None = None, cwd=None, **kw) -> Session:
-    cfg = make_config(tmp_path, repos)
+def make_session(tmp_path, repos: dict[str, str] | None = None, cwd=None, repo_options: dict | None = None, **kw) -> Session:
+    cfg = make_config(tmp_path, repos, repo_options)
     return Session(config_path=cfg, cwd=cwd or tmp_path, env={}, db_path=tmp_path / "usage.db", ascii_=True, **kw)
 
 

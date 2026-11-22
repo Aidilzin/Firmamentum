@@ -13,6 +13,7 @@ from .. import home as home_mod
 from ..session import Session
 from .console import ShellConsole
 from .state import ShellSession
+from .toolbar import TOOLBAR_STYLE, toolbar_text
 
 MAX_HISTORY = 5000
 HELP = """\
@@ -83,7 +84,11 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
         _show_home(session, console)
     # the app session carries the injected input and output to PromptSession and to patch_stdout alike
     with create_app_session(input=input, output=output), patch_stdout(raw=True):
-        ps = PromptSession(history=CappedFileHistory(shell.history_path))
+        ps = PromptSession(
+            history=CappedFileHistory(shell.history_path),
+            bottom_toolbar=lambda: toolbar_text(shell.glance(), session.theme),
+            style=TOOLBAR_STYLE,
+        )
         while True:
             try:
                 text = _read(ps, shell)
@@ -96,4 +101,5 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
                     break
             except KeyboardInterrupt:
                 console.line("interrupted", "warning")
+            shell.invalidate()  # a command may have changed the run, the tokens or the cooldowns
     return 0
