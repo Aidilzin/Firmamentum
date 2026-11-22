@@ -5,8 +5,7 @@ from datetime import datetime
 import pytest
 from prompt_toolkit.history import FileHistory
 
-from orch.shell.loop import MAX_HISTORY, CappedFileHistory, prompt_message
-from orch.shell.state import ShellSession
+from orch.shell.loop import MAX_HISTORY, CappedFileHistory
 from shell_helpers import drive, make_session, no_real_cli  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures("no_real_cli")
@@ -44,10 +43,16 @@ def test_backslash_continues_the_line(tmp_path):
     assert len(said) == 1 and "Unknown command /ex." in said[0]
 
 
-def test_prompt_shows_the_repo_and_the_ascii_glyph(tmp_path):
-    s = make_session(tmp_path)
-    s.set_repo("demo")
-    assert prompt_message(ShellSession(s)) == [("", "* orch demo › ")]
+def test_each_typed_line_is_echoed_with_the_prompt_mark(tmp_path):
+    echoes: list[str] = []
+    drive(make_session(tmp_path), "/help\r\r  \r/exit\r", echoes=echoes)
+    assert echoes == ["\n> /help\n", "\n> /exit\n"]  # ascii and NO_COLOR here; an empty line is not echoed
+
+
+def test_a_continued_line_is_echoed_once_joined(tmp_path):
+    echoes: list[str] = []
+    drive(make_session(tmp_path), "/he\\\rlp\r/exit\r", echoes=echoes)
+    assert echoes[0] == "\n> /he lp\n"
 
 
 def test_history_is_written_next_to_the_usage_db(tmp_path):
