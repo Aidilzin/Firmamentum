@@ -6,11 +6,13 @@ from typing import Callable
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.application import create_app_session
+from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.history import FileHistory, InMemoryHistory
 from prompt_toolkit.patch_stdout import patch_stdout
 
 from .. import home as home_mod
 from ..session import Session
+from .complete import OrchCompleter
 from .console import ShellConsole
 from .dispatch import dispatch
 from .parse import parse_line
@@ -74,6 +76,9 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
     with create_app_session(input=input, output=output), patch_stdout(raw=True):
         ps = PromptSession(
             history=CappedFileHistory(shell.history_path),
+            completer=OrchCompleter(shell),
+            complete_while_typing=True,
+            auto_suggest=AutoSuggestFromHistory(),  # grey ghost text from history; the right arrow accepts it
             bottom_toolbar=lambda: toolbar_text(shell.glance(), session.theme),
             style=TOOLBAR_STYLE,
         )
