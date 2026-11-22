@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import signal
@@ -51,6 +52,15 @@ def get_adapter(name: AgentName) -> AgentAdapter:
     return {AgentName.claude: ClaudeCodeAdapter, AgentName.agy: AntigravityAdapter}[name]()
 
 
+def _is_terminal() -> bool:
+    """The shell needs a console on both sides: piped input or output gets the one-shot behaviour."""
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _wants_shell() -> bool:
+    return not os.environ.get("ORCH_NO_SHELL") and _is_terminal()
+
+
 @app.callback(invoke_without_command=True)
 def _main(
     ctx: typer.Context,
@@ -66,10 +76,25 @@ def _main(
         typer.echo(f"Error: {e}", err=True)
         raise typer.Exit(2)
     if ctx.invoked_subcommand is None:
+        if _wants_shell():
+            from .shell import run_shell
+
+            raise typer.Exit(run_shell(session))
         console = Console()
         data = home_mod.build_home(session.config_or_none, session.db_path, config_error=session.config_error)
         for line in home_mod.render_home(data, session.theme):
             console.print(line)
+
+
+@app.command("shell")
+def shell_cmd(ctx: typer.Context) -> None:
+    """Open the interactive shell (needs a terminal; ignores ORCH_NO_SHELL)."""
+    if not _is_terminal():
+        typer.echo("Error: orch shell needs a terminal (stdin and stdout must not be redirected).", err=True)
+        raise typer.Exit(2)
+    from .shell import run_shell
+
+    raise typer.Exit(run_shell(ctx.obj))
 
 
 @app.command()

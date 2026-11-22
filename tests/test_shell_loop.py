@@ -1,0 +1,76 @@
+"""The shell loop, driven by a pipe: no terminal, no real CLI."""
+
+from datetime import datetime
+
+import pytest
+from prompt_toolkit.history import FileHistory
+
+from orch.shell.loop import MAX_HISTORY, CappedFileHistory, prompt_message
+from orch.shell.state import ShellSession
+from shell_helpers import drive, make_session, no_real_cli  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("no_real_cli")
+
+
+def test_help_then_exit(tmp_path):
+    said = drive(make_session(tmp_path), "/help\r/exit\r")
+    assert len(said) == 1 and "/exit" in said[0]
+
+
+def test_quit_alias_and_ctrl_d_leave(tmp_path):
+    s = make_session(tmp_path)
+    assert drive(s, "/quit\r/help\r") == []  # nothing after /quit was read
+    assert drive(s, "\x04/help\r") == []  # Ctrl-D on an empty line exits
+
+
+def test_ctrl_c_clears_the_line_and_the_loop_goes_on(tmp_path):
+    said = drive(make_session(tmp_path), "/exit\x03/help\r/exit\r")
+    assert len(said) == 1 and "/exit" in said[0]  # the typed /exit was cleared, so /help still ran
+
+
+def test_unknown_command_and_free_text(tmp_path):
+    said = drive(make_session(tmp_path), "/nope\rmake slugify keep digits\r/exit\r")
+    assert "Unknown command: /nope" in said[0]
+    assert "later step" in said[1]
+
+
+def test_empty_line_is_ignored(tmp_path):
+    assert drive(make_session(tmp_path), "\r   \r/exit\r") == []
+
+
+def test_backslash_continues_the_line(tmp_path):
+    # "/ex" + "it" are joined with a space, so this is the unknown command "/ex it", not /exit
+    said = drive(make_session(tmp_path), "/ex\\\r\\\rit\r/exit\r")
+    assert len(said) == 1 and "Unknown command: /ex." in said[0]
+
+
+def test_prompt_shows_the_repo_and_the_ascii_glyph(tmp_path):
+    s = make_session(tmp_path)
+    s.set_repo("demo")
+    assert prompt_message(ShellSession(s)) == [("", "* orch demo › ")]
+
+
+def test_history_is_written_next_to_the_usage_db(tmp_path):
+    s = make_session(tmp_path)
+    drive(s, "/help\r/exit\r")
+    text = (tmp_path / "shell_history").read_text(encoding="utf-8")
+    assert "+/help" in text and "+/exit" in text
+
+
+def test_history_is_capped_when_opened(tmp_path):
+    path = tmp_path / "h"
+    h = FileHistory(str(path))
+    for i in range(MAX_HISTORY + 10):
+        h.store_string(f"line {i}")
+    capped = CappedFileHistory(path)
+    kept = list(capped.load_history_strings())  # newest first
+    assert len(kept) == MAX_HISTORY
+    assert kept[0] == f"line {MAX_HISTORY + 9}" and kept[-1] == "line 10"
+
+
+def test_history_under_the_cap_is_left_alone(tmp_path):
+    path = tmp_path / "h"
+    FileHistory(str(path)).store_string("only")
+    before = path.read_bytes()
+    CappedFileHistory(path)
+    assert path.read_bytes() == before
