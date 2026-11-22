@@ -113,6 +113,16 @@ class Session:
             self._ascii = ascii_
         self._theme = None
 
+    def set_ascii(self, on: bool) -> None:
+        """Turn ASCII glyphs on or off and keep the chosen theme. (A terminal that cannot show the glyphs stays ASCII.)"""
+        self._ascii = on
+        self._theme = None
+
+    @property
+    def theme_chosen(self) -> bool:
+        """True when a theme was asked for by name (--theme, or set_theme), so a remembered one must not replace it."""
+        return self._theme_name is not None or bool(self.env.get("ORCH_THEME"))
+
     # ---- repo ----
     @property
     def repo_arg(self) -> str | None:

@@ -1,7 +1,5 @@
 """The idle toolbar: pure text from a data record, and the 30 s cache behind it."""
 
-import json
-
 import pytest
 
 from orch import budget
@@ -9,7 +7,7 @@ from orch.session import Session
 from orch.shell.state import GLANCE_TTL_S, ShellSession
 from orch.shell.toolbar import ToolbarData, pt_style, short_run_id, toolbar_text
 from orch.theme import Theme
-from shell_helpers import make_session, no_real_cli  # noqa: F401
+from shell_helpers import make_run, make_session, no_real_cli  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures("no_real_cli")
 
@@ -81,13 +79,6 @@ def counting(monkeypatch):
     return calls
 
 
-def make_run(tmp_path, status="done"):
-    d = tmp_path / "proj" / ".orch" / "runs" / RUN
-    d.mkdir(parents=True)
-    (d / "meta.json").write_text(json.dumps({"status": status, "created": "2026-11-21T15:56:12"}), encoding="utf-8")
-    return d
-
-
 def shell_for(tmp_path, clock=lambda: 0.0):
     s = make_session(tmp_path)
     s.set_repo("demo")
@@ -95,13 +86,13 @@ def shell_for(tmp_path, clock=lambda: 0.0):
 
 
 def test_the_newest_run_and_its_status_come_from_the_repo(tmp_path, counting):
-    make_run(tmp_path, "paused")
+    make_run(tmp_path, status="paused")
     data = shell_for(tmp_path).glance()
     assert (data.repo, data.run_id, data.run_status) == ("demo", RUN, "paused")
 
 
 def test_a_dead_executing_run_shows_stale(tmp_path, counting):
-    make_run(tmp_path, "executing")
+    make_run(tmp_path, status="executing")
     assert shell_for(tmp_path).glance().run_status == "executing (stale)"
 
 

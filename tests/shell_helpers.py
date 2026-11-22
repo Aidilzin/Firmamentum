@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 import yaml
 from prompt_toolkit.input import create_pipe_input
@@ -39,7 +41,8 @@ def make_config(tmp_path, repos: dict[str, str] | None = None, repo_options: dic
 
 def make_session(tmp_path, repos: dict[str, str] | None = None, cwd=None, repo_options: dict | None = None, **kw) -> Session:
     cfg = make_config(tmp_path, repos, repo_options)
-    return Session(config_path=cfg, cwd=cwd or tmp_path, env={}, db_path=tmp_path / "usage.db", ascii_=True, **kw)
+    kw.setdefault("env", {"NO_COLOR": "1"})  # plain text, so a test can compare what was printed
+    return Session(config_path=cfg, cwd=cwd or tmp_path, db_path=tmp_path / "usage.db", ascii_=True, **kw)
 
 
 def drive(session: Session, keys: str, show_home: bool = False) -> list[str]:
@@ -50,3 +53,14 @@ def drive(session: Session, keys: str, show_home: bool = False) -> list[str]:
         pipe.send_text(keys)
         run_shell(session, input=pipe, output=DummyOutput(), write=said.append, show_home=show_home)
     return said
+
+
+RUN_ID = "20261121T155612Z-fix-the-bug"
+
+
+def make_run(tmp_path, folder: str = "proj", run_id: str = RUN_ID, status: str = "done", **meta):
+    """A stored run with only a meta.json (no git, so the test stays fast)."""
+    d = tmp_path / folder / ".orch" / "runs" / run_id
+    d.mkdir(parents=True)
+    (d / "meta.json").write_text(json.dumps({"status": status, "created": "2026-11-21T15:56:12", **meta}), encoding="utf-8")
+    return d
