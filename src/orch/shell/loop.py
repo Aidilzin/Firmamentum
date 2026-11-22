@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import Callable
 
-from prompt_toolkit import PromptSession, print_formatted_text
+from prompt_toolkit import PromptSession
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.history import FileHistory
 from prompt_toolkit.patch_stdout import patch_stdout
 
 from .. import home as home_mod
 from ..session import Session
+from .console import ShellConsole
 from .state import ShellSession
 
 MAX_HISTORY = 5000
@@ -45,7 +46,7 @@ def prompt_message(shell: ShellSession) -> list[tuple[str, str]]:
     return [("", f"{glyph} orch {shell.repo_label()} › ")]
 
 
-def handle_line(shell: ShellSession, text: str, say: Callable[[str], None]) -> bool:
+def handle_line(shell: ShellSession, text: str, console: ShellConsole) -> bool:
     """Run one logical input line. False means leave the shell."""
     text = text.strip()
     if not text:
@@ -53,11 +54,11 @@ def handle_line(shell: ShellSession, text: str, say: Callable[[str], None]) -> b
     if text in ("/exit", "/quit"):
         return False
     if text == "/help":
-        say(HELP)
+        console.line(HELP)
     elif text.startswith("/"):
-        say(f"Unknown command: {text.split()[0]}. Try /help.")
+        console.line(f"Unknown command: {text.split()[0]}. Try /help.", "warning")
     else:
-        say("Running a task from the shell comes in a later step. Use /help.")
+        console.line("Running a task from the shell comes in a later step. Use /help.", "warning")
     return True
 
 
@@ -70,20 +71,16 @@ def _read(ps: PromptSession, shell: ShellSession) -> str:
     return " ".join(p for p in parts if p)
 
 
-def _show_home(session: Session) -> None:
-    from rich.console import Console
-
-    console = Console()
+def _show_home(session: Session, console: ShellConsole) -> None:
     data = home_mod.build_home(session.config_or_none, session.db_path, config_error=session.config_error)
-    for line in home_mod.render_home(data, session.theme, shell=True):
-        console.print(line)
+    console.print(*home_mod.render_home(data, session.theme, shell=True))
 
 
-def run_shell(session: Session, *, input=None, output=None, say: Callable[[str], None] | None = None, show_home: bool = True) -> int:
+def run_shell(session: Session, *, input=None, output=None, write: Callable[[str], None] | None = None, show_home: bool = True) -> int:
     shell = ShellSession(session)
-    say = say or (lambda text: print_formatted_text(text))
+    console = ShellConsole(lambda: session.theme, write=write)
     if show_home:
-        _show_home(session)
+        _show_home(session, console)
     # the app session carries the injected input and output to PromptSession and to patch_stdout alike
     with create_app_session(input=input, output=output), patch_stdout(raw=True):
         ps = PromptSession(history=CappedFileHistory(shell.history_path))
@@ -95,8 +92,8 @@ def run_shell(session: Session, *, input=None, output=None, say: Callable[[str],
             except EOFError:  # Ctrl-D
                 break
             try:
-                if not handle_line(shell, text, say):
+                if not handle_line(shell, text, console):
                     break
             except KeyboardInterrupt:
-                say("interrupted")
+                console.line("interrupted", "warning")
     return 0
