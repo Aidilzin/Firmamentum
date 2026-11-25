@@ -11,11 +11,11 @@ warning: plan test_command 'uv run pytest -q' differs from config 'python -c "im
 [s1] review: approve (0 blocking, 1 minor)
 [s1] done <SHA>
 
-*  step 1 of 1 · done · Do s1
+*  step 1 of 1 - done - Do s1
 sandbox: docker
-# Maxwell   built 1 step                sonnet · 100
-< Loschmidt reviewed 1 step             opus · 100
-+ Descartes repaired 1 step             sonnet · 100
+# Maxwell   built 1 step                sonnet - 100
+< Loschmidt reviewed 1 step             opus - 100
++ Descartes repaired 1 step             sonnet - 100
 
 Run: <RUN>  status: done  time: <T>
 Branch: orch/<RUN>  Worktree: <TMP>/orch-wt/demo/<RUN>

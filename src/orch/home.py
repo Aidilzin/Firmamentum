@@ -14,7 +14,7 @@ from .runs import RunInfo, list_runs
 from .theme import Theme, demon_label
 from .view import fmt_tokens, short_model
 
-WORDMARK = "orch · Firmamentum v2"
+WORDMARK = "orch {dot} Firmamentum v2"  # `{dot}` is theme.dot: a middle dot, or `-` in ASCII
 
 
 @dataclass
@@ -70,7 +70,7 @@ def render_home(d: HomeData, theme: Theme) -> list[Text]:
 
     mark = Text()
     mark.append(theme.demon_glyph("planner") + " ", style=theme.demon_style("planner", bold=True))
-    mark.append(WORDMARK, style=theme.demon_style("planner", bold=True))
+    mark.append(WORDMARK.format(dot=theme.dot), style=theme.demon_style("planner", bold=True))
     out += [mark, Text("")]
     if d.config_error:
         row("config", d.config_error[:100], theme.style("error"))
@@ -84,7 +84,7 @@ def render_home(d: HomeData, theme: Theme) -> list[Text]:
         t.append(f"{short_model(label)} ", style=text)
         t.append(f"({role})", style=dim)
         out.append(t)
-    row("tokens", f"5h {fmt_tokens(d.tokens_5h)} · 24h {fmt_tokens(d.tokens_24h)}")
+    row("tokens", f"5h {fmt_tokens(d.tokens_5h)} {theme.dot} 24h {fmt_tokens(d.tokens_24h)}")
     if d.cooldowns:
         row("cooldowns", "; ".join(d.cooldowns), theme.style("warning"))
     else:

@@ -144,7 +144,7 @@ class OrchCompleter(Completer):
         out = []
         for sid, st in (meta.get("steps") or {}).items():  # type: ignore[union-attr]
             if sid.lower().startswith(low) and (wanted is None or st.get("status") in wanted):
-                out.append((sid, f"{st.get('status')} · {st.get('title', '')}"[:60]))
+                out.append((sid, f"{st.get('status')} {self.shell.session.theme.dot} {st.get('title', '')}"[:60]))
         return out
 
     def _role_models(self, typed: str) -> list[Candidate]:

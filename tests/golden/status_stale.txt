@@ -1,8 +1,8 @@
 exit: 0
 --- output ---
-@  step 1 of 1 · running · Do s1
+@  step 1 of 1 - running - Do s1
 sandbox: docker
-# Maxwell   building s1                 sonnet · <T>
+# Maxwell   building s1                 sonnet - <T>
 
 Run: <RUN>  status: executing (stale)  time: <T>
 Branch: orch/<RUN>  Worktree: <TMP>/orch-wt/demo/<RUN>
