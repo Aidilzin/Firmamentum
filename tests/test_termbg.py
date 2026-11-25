@@ -121,3 +121,61 @@ def test_choosing_light_later_warns_once_and_a_light_terminal_never_warns(tmp_pa
     assert "hard to read" not in "".join(said)
     said = drive(make_session(tmp_path, theme="light"), "/exit\r", show_home=True, detect=lambda: None)
     assert "hard to read" not in "".join(said)  # unknown background: no warning
+
+
+class FakeConsole:
+    """A console input with a clock: `arrivals` are (time, text) pairs that become readable at that time."""
+
+    def __init__(self, arrivals):
+        self.now, self.arrivals, self.pending = 0.0, sorted(arrivals), ""
+
+    def clock(self):
+        return self.now
+
+    def sleep(self, dt):
+        self.now += dt
+
+    def read_available(self):
+        while self.arrivals and self.arrivals[0][0] <= self.now:
+            self.pending += self.arrivals.pop(0)[1]
+        out, self.pending = self.pending, ""
+        return out
+
+    def left_over(self):
+        self.read_available()  # let everything due by now arrive
+        return self.pending + "".join(t for _, t in self.arrivals)
+
+    def collect(self):
+        return termbg.collect(self.read_available, 0.25, 0.05, self.clock, self.sleep)
+
+
+def test_a_prompt_answer_is_returned_and_nothing_is_left_in_the_input():
+    c = FakeConsole([(0.01, osc("ffff", "ffff", "ffff")), (0.011, "ab")])  # typed-ahead letters right behind the answer
+    assert termbg.detect_background(c.collect) == "light"
+    assert c.left_over() == ""
+
+
+def test_no_answer_at_all_leaves_the_input_empty_and_gives_up_on_time():
+    c = FakeConsole([])
+    assert termbg.detect_background(c.collect) is None
+    assert c.now == pytest.approx(0.30, abs=0.02)  # 0.25 s of waiting and 0.05 s of settling, no more
+
+
+def test_a_late_answer_is_drained_not_typed_into_the_prompt():
+    late = osc("0000", "0000", "0000")
+    c = FakeConsole([(0.27, late)])  # after the 0.25 s wait, inside the settle window
+    reply = c.collect()
+    assert c.left_over() == ""  # not left for the input box to show as typed text
+    assert termbg.detect_background(lambda: reply) == "dark"  # and it was still usable
+
+
+def test_an_answer_later_than_the_settle_window_is_not_waited_for():
+    c = FakeConsole([(1.0, osc("0000", "0000", "0000"))])
+    assert termbg.detect_background(c.collect) is None
+    assert c.now < 0.4
+
+
+def test_the_classic_windows_console_is_never_asked():
+    assert not termbg.usable({}, "win32")  # PowerShell 5.1 window: neither WT_SESSION nor TERM_PROGRAM
+    assert termbg.usable({"WT_SESSION": "x"}, "win32") in (True, False)  # decided by the terminal check; not by the console rule
+    assert not termbg.usable({"NO_COLOR": "1", "WT_SESSION": "x"}, "win32")

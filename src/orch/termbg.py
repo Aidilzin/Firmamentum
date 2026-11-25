@@ -14,8 +14,12 @@ import sys
 import time
 from typing import Callable
 
+from .theme import console_has_rounded_corners
+
 QUERY = "\x1b]11;?\x1b\\"
 TIMEOUT_S = 0.25  # a terminal that answers does so in a few milliseconds
+QUIET_S = 0.01  # after a whole answer, how long the input must stay quiet before we stop taking things off it
+SETTLE_S = 0.05 # after a timeout, input that is still on its way is taken off the console too
 _REPLY = re.compile(r"\x1b\]11;rgba?:([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})")
 _END = ("\x07", "\x1b\\")  # BEL or ST ends the reply
 
@@ -44,10 +48,11 @@ def detect_background(query: Callable[[], str | None] | None = None) -> str | No
     return classify(rgb) if rgb else None
 
 
-def usable(env: dict | os._Environ | None = None) -> bool:
-    """False where asking makes no sense: not a real terminal, no colour wanted, or a terminal that says it is dumb."""
+def usable(env: dict | os._Environ | None = None, platform: str | None = None) -> bool:
+    """False where asking makes no sense: not a real terminal, no colour wanted, a terminal that says it is dumb, or the classic
+    Windows console (the PowerShell 5.1 window), which never answers: the same test that picks square corners."""
     env = os.environ if env is None else env
-    if env.get("NO_COLOR") or env.get("TERM") == "dumb":
+    if env.get("NO_COLOR") or env.get("TERM") == "dumb" or not console_has_rounded_corners(env, platform):
         return False
     try:
         return sys.stdin.isatty() and sys.stdout.isatty()
@@ -60,6 +65,41 @@ def query_terminal(timeout: float = TIMEOUT_S) -> str | None:
     if not usable():
         return None
     return _query_windows(timeout) if os.name == "nt" else _query_posix(timeout)
+
+
+def collect(read_available: Callable[[], str], timeout: float = TIMEOUT_S, settle: float = SETTLE_S,
+            clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> str:  # fmt: skip
+    """Everything the console sends back to the query. `read_available` returns what is waiting right now ('' when nothing is).
+    Whether the answer came or the wait timed out, the console input is left empty: after a complete answer what is still
+    waiting is taken off at once, after a timeout the input is watched for `settle` more seconds, so a late answer is not
+    typed into the prompt that follows. A late answer is returned too, so it can still be used."""
+    buf, deadline = "", clock() + timeout
+    while clock() < deadline:
+        chunk = read_available()
+        if not chunk:
+            sleep(0.005)
+            continue
+        buf += chunk
+        if _finished(buf):
+            break
+    if _finished(buf):
+        quiet = clock() + QUIET_S  # the answer is whole: take off what comes right behind it, until the input is quiet
+        while clock() < quiet:
+            chunk = read_available()
+            if chunk:
+                buf += chunk
+                quiet = clock() + QUIET_S
+            else:
+                sleep(0.005)
+        return buf
+    end = clock() + settle
+    while clock() < end:  # no answer in time: it may still be coming
+        chunk = read_available()
+        if chunk:
+            buf += chunk
+        else:
+            sleep(0.005)
+    return buf
 
 
 def _finished(buf: str) -> bool:
@@ -81,20 +121,17 @@ def _query_windows(timeout: float) -> str | None:
     processed, line, echo, vt_in, vt_out = 0x1, 0x2, 0x4, 0x200, 0x4
     k32.SetConsoleMode(h_in, (in_mode.value & ~(processed | line | echo)) | vt_in)  # raw, and the answer arrives as VT text
     k32.SetConsoleMode(h_out, out_mode.value | vt_out)
-    buf = ""
+
+    def read_available() -> str:
+        out = ""
+        while msvcrt.kbhit():
+            out += msvcrt.getwch()
+        return out
+
     try:
         sys.stdout.write(QUERY)
         sys.stdout.flush()
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if msvcrt.kbhit():
-                buf += msvcrt.getwch()
-                if _finished(buf):
-                    break
-            else:
-                time.sleep(0.005)
-        while msvcrt.kbhit():  # whatever is left of a late or partial answer must not show up as typing
-            msvcrt.getwch()
+        buf = collect(read_available, timeout)
     finally:
         k32.SetConsoleMode(h_in, in_mode.value)
         k32.SetConsoleMode(h_out, out_mode.value)
@@ -108,19 +145,17 @@ def _query_posix(timeout: float) -> str | None:
 
     fd = sys.stdin.fileno()
     saved = termios.tcgetattr(fd)
-    buf = ""
+    def read_available() -> str:
+        out = ""
+        while select.select([fd], [], [], 0)[0]:
+            out += os.read(fd, 64).decode("latin-1")
+        return out
+
     try:
         tty.setcbreak(fd)
         sys.stdout.write(QUERY)
         sys.stdout.flush()
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            ready, _, _ = select.select([fd], [], [], max(0.0, deadline - time.monotonic()))
-            if not ready:
-                break
-            buf += os.read(fd, 64).decode("latin-1")
-            if _finished(buf):
-                break
+        buf = collect(read_available, timeout)
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, saved)
     return buf
