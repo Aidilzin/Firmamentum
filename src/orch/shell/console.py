@@ -16,6 +16,7 @@ from typing import Callable
 
 from prompt_toolkit import print_formatted_text
 from prompt_toolkit.formatted_text import ANSI
+from prompt_toolkit.application.current import get_app_session
 from prompt_toolkit.shortcuts import clear as clear_terminal
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.segment import Segment
@@ -51,6 +52,20 @@ class _Clean:
             yield seg if seg.control or not seg.text else Segment(safe(seg.text), seg.style)
 
 
+CLEAR_AND_HOME = "\x1b[2J\x1b[H"  # erase the visible screen, then the cursor to the top-left cell; never ESC[3J (scrollback)
+
+
+def clear_visible_screen() -> None:
+    """Clear the visible screen and put the cursor on the top line, so the next thing printed starts there. The scrollback is not
+    touched. (prompt_toolkit's own `clear` sends `ESC[0;0H`, which only works because terminals treat 0 as 1.)"""
+    output = get_app_session().output
+    if type(output).__name__ == "Win32Output":  # the legacy console API has no escape sequences: its own clear is all there is
+        clear_terminal()
+        return
+    output.write_raw(CLEAR_AND_HOME)
+    output.flush()
+
+
 def _write_ansi(s: str) -> None:
     print_formatted_text(ANSI(s), end="")
 
@@ -62,7 +77,7 @@ class ShellConsole:
         self._write = write or _write_ansi
         self._write_echo = echo_write or self._write  # a test can tell the echoed input lines from the output
         self._width = width
-        self._clear = clear or (lambda: (None if write else clear_terminal()))  # with a test's `write` there is no screen to clear
+        self._clear = clear or (lambda: (None if write else clear_visible_screen()))  # with a test's `write` there is no screen to clear
 
     @property
     def theme(self) -> Theme:

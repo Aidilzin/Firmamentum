@@ -135,3 +135,19 @@ def test_demon_line_has_glyph_and_name_and_hangs_wrapped_text():
     c2, out2, _ = make(Theme("dark"), width=60)
     c2.demon("planner", "hi")
     assert "38;2;122;162;247" in out2[0]  # Laplace's colour
+
+
+def test_clearing_the_screen_sends_erase_then_home_and_never_clears_the_scrollback():
+    import io
+
+    from prompt_toolkit.application import create_app_session
+    from prompt_toolkit.data_structures import Size
+    from prompt_toolkit.output.vt100 import Vt100_Output
+
+    from orch.shell.console import CLEAR_AND_HOME, clear_visible_screen
+
+    raw = io.StringIO()
+    with create_app_session(output=Vt100_Output(raw, lambda: Size(24, 80), term="xterm", enable_cpr=False)):
+        clear_visible_screen()
+    assert raw.getvalue() == CLEAR_AND_HOME == "\x1b[2J\x1b[H"
+    assert "3J" not in raw.getvalue()
