@@ -112,7 +112,7 @@ class RepoConfig(BaseModel):
 
 class UiConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    theme: Literal["dark", "light"] = "dark"
+    theme: Literal["dark", "light"] | None = None  # unset: the shell asks the terminal for its background, else dark
     clear_on_start: bool = True  # the shell clears the visible screen (not the scrollback) before its welcome card
 
 

@@ -136,6 +136,9 @@ def _theme(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Co
     session.set_theme(name)
     shell.remember(theme=name)
     console.line(f"theme: {name}")
+    warning = shell.background_warning()
+    if warning:
+        console.line(warning, "warning")
     return True
 
 

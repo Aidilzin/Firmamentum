@@ -49,6 +49,7 @@ class ShellSession:
         self.prefs_path: Path = session.db_path.parent / PREFS_FILE
         self._clock = clock
         self._glance: tuple[float, ToolbarData] | None = None
+        self._warned_light = False
         self.activity: Activity | None = None  # set by the run controller while a run works; shown in the status row
         self._choose_launch_repo_and_theme()
         self.run_id: str | None = self.newest_run()
@@ -83,6 +84,13 @@ class ShellSession:
             return False
         self.session.set_repo(best[0])
         return True
+
+    def background_warning(self) -> str | None:
+        """Said once per shell: the light theme is on a terminal that reported a dark background (it is hard to read)."""
+        if self._warned_light or self.session.theme.name != "light" or self.session.background != "dark":
+            return None
+        self._warned_light = True
+        return "The light theme is hard to read on a dark terminal background. /theme dark switches back."
 
     def remember(self, **values: str) -> None:
         save_prefs(self.prefs_path, {**load_prefs(self.prefs_path), **values})

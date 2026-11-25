@@ -8,6 +8,7 @@ from prompt_toolkit.application import create_app_session
 from prompt_toolkit.history import FileHistory
 from prompt_toolkit.patch_stdout import patch_stdout
 
+from .. import termbg
 from ..session import Session
 from .complete import OrchCompleter
 from .console import ShellConsole
@@ -72,8 +73,13 @@ def farewell_text(shell: ShellSession, commands: int) -> str:
 
 
 def run_shell(session: Session, *, input=None, output=None, write: Callable[[str], None] | None = None, show_home: bool = True,
-              echo_write: Callable[[str], None] | None = None, clear: Callable[[], None] | None = None) -> int:  # fmt: skip
+              echo_write: Callable[[str], None] | None = None, clear: Callable[[], None] | None = None,
+              detect: Callable[[], str | None] | None = None) -> int:  # fmt: skip
     shell = ShellSession(session)
+    if detect is None and input is None and output is None and termbg.usable(session.env):
+        detect = termbg.detect_background  # the real terminal: ask it (tests inject `input` and never ask)
+    if detect is not None:
+        session.set_background(detect())  # before the card and the box, so the theme is final from the first line
     console = ShellConsole(lambda: session.theme, write=write, echo_write=echo_write, clear=clear)
     commands = 0
     # the app session carries the injected input and output to the input box and to patch_stdout alike
@@ -83,6 +89,9 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             if cfg is None or cfg.ui.clear_on_start:
                 console.clear()  # the visible screen only, so the card starts at the top and the scrollback stays
             _show_welcome(shell, console)
+            warning = shell.background_warning()
+            if warning:
+                console.line(warning, "warning")
         box = InputBox(shell, CappedFileHistory(shell.history_path), OrchCompleter(shell))
 
         def confirm(question: str) -> bool:

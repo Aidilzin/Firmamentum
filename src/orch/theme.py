@@ -184,10 +184,11 @@ def resolve_theme(
     env: Mapping[str, str] | None = None,
     stream=None,
     platform: str | None = None,
+    detected: str | None = None,
 ) -> Theme:
-    """--theme > ORCH_THEME > config ui.theme > dark. NO_COLOR drops colour; ASCII with --ascii or an unfit encoding."""
+    """--theme > ORCH_THEME > config ui.theme > the terminal's detected background > dark. NO_COLOR drops colour; ASCII with --ascii or an unfit encoding."""
     env = os.environ if env is None else env
-    name = cli_theme or env.get("ORCH_THEME") or cfg_theme or "dark"
+    name = cli_theme or env.get("ORCH_THEME") or cfg_theme or detected or "dark"
     name = name.strip().lower()
     if name not in PALETTES:
         raise ValueError(f"unknown theme {name!r}; valid: {', '.join(THEME_NAMES)}")
