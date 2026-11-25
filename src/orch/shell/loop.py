@@ -80,7 +80,7 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
         detect = termbg.detect_background  # the real terminal: ask it (tests inject `input` and never ask)
     if detect is not None:
         session.set_background(detect())  # before the card and the box, so the theme is final from the first line
-    console = ShellConsole(lambda: session.theme, write=write, echo_write=echo_write, clear=clear)
+    console = ShellConsole(lambda: session.theme, write=write, echo_write=echo_write, clear=clear, transcript=lambda: shell.transcript)
     commands = 0
     # the app session carries the injected input and output to the input box and to patch_stdout alike
     with create_app_session(input=input, output=output), patch_stdout(raw=True):
@@ -92,6 +92,7 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             warning = shell.background_warning()
             if warning:
                 console.line(warning, "warning")
+        shell.start_transcript()
         box = InputBox(shell, CappedFileHistory(shell.history_path), OrchCompleter(shell))
 
         def confirm(question: str) -> bool:
@@ -99,7 +100,8 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
                 answer = box.read(plain=True, title=f"{question} [y/N]").strip()
             except (KeyboardInterrupt, EOFError):
                 return False  # the default is No
-            console.line(f"{question} [y/N] {answer}", "dim")  # the box is erased; keep the question and the answer in scrollback
+            shown = answer.lower() if answer.lower() in ("y", "yes", "n", "no") else ("?" if answer else "")  # only a yes or no is kept
+            console.line(f"{question} [y/N] {shown}", "dim")  # the box is erased; keep the question and the answer in scrollback
             return answer.lower() in ("y", "yes")
 
         while True:
@@ -118,5 +120,7 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             except KeyboardInterrupt:
                 console.line("interrupted", "warning")
             shell.invalidate()  # a command may have changed the run, the tokens or the cooldowns
+            shell.record_run()
+        shell.close_transcript()  # before the closing line, which is not part of the session
         console.line(farewell_text(shell, commands), "dim")  # one quiet line instead of clearing the screen
     return 0

@@ -12,7 +12,8 @@ from __future__ import annotations
 import io
 import re
 import shutil
-from typing import Callable
+from contextlib import nullcontext
+from typing import Callable, ContextManager
 
 from prompt_toolkit import print_formatted_text
 from prompt_toolkit.formatted_text import ANSI
@@ -24,6 +25,7 @@ from rich.table import Table
 from rich.text import Text
 
 from ..theme import Theme, demon_name
+from .transcript import Transcript
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")  # everything but \n and \t
 
@@ -72,10 +74,12 @@ def _write_ansi(s: str) -> None:
 
 class ShellConsole:
     def __init__(self, get_theme: Callable[[], Theme], write: Callable[[str], None] | None = None, width: int | None = None,
-                 clear: Callable[[], None] | None = None, echo_write: Callable[[str], None] | None = None) -> None:  # fmt: skip
+                 clear: Callable[[], None] | None = None, echo_write: Callable[[str], None] | None = None,
+                 transcript: Callable[[], Transcript | None] | None = None) -> None:  # fmt: skip
         self._get_theme = get_theme
         self._write = write or _write_ansi
         self._write_echo = echo_write or self._write  # a test can tell the echoed input lines from the output
+        self._get_transcript = transcript or (lambda: None)  # what `print`, `line` and `echo` also record
         self._width = width
         self._clear = clear or (lambda: (None if write else clear_visible_screen()))  # with a test's `write` there is no screen to clear
 
@@ -103,7 +107,16 @@ class ShellConsole:
         return buf.getvalue()
 
     def print(self, *renderables) -> None:
-        self._write(self.render(*renderables))
+        text = self.render(*renderables)
+        self._write(text)
+        t = self._get_transcript()
+        if t is not None:
+            t.add("out", text)
+
+    def private(self, placeholder: str) -> ContextManager:
+        """Text printed inside is shown but not recorded in the transcript; `placeholder` is recorded instead (a diff, a plan)."""
+        t = self._get_transcript()
+        return t.private(placeholder) if t is not None else nullcontext()
 
     def echo(self, text: str) -> None:
         """The line the user typed, kept in scrollback after the input box is erased: a blank line, then a dim mark and the text."""
@@ -112,6 +125,9 @@ class ShellConsole:
         t.append(theme.prompt_mark() + " ", style=theme.style("dim"))
         t.append(safe(text), style=theme.style("text"))
         self._write_echo(self.render(Text(""), t))
+        tr = self._get_transcript()
+        if tr is not None:
+            tr.add("echo", text)
 
     def demon(self, role: str, text: str) -> None:
         """A line from a demon: its glyph and name in its colour, the text beside them (wrapped text hangs under the text)."""
@@ -123,7 +139,7 @@ class ShellConsole:
         grid.add_column(no_wrap=True)
         grid.add_column()
         grid.add_row(head, Text(safe(text), style=theme.style("text")))
-        self.print(grid)
+        self._write(self.render(grid))  # not recorded: it is what an agent said
 
     def line(self, text: str, attr: str | None = None, bold: bool = False) -> None:
         """One piece of (possibly multi-line) untrusted text, in a palette colour when `attr` is given."""

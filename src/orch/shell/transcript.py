@@ -1,6 +1,6 @@
 """The shell transcript: what a shell session printed, kept so `orch --continue` can show the last lines again.
 
-One file per shell and per repo: `<data dir>\\transcripts\\<UTC start>-<pid>.jsonl`, next to `shell_history` and `shell.json`, never
+One file per shell and per repo: `<data dir>\\transcripts\\<UTC start>-<seq>-<pid>.jsonl`, next to `shell_history` and `shell.json`, never
 inside a repo. The first line is a header with the repo, which is what lets `--continue` find "this repo's newest session" with no
 index file. Every other line is one record: `echo` (a line you typed), `out` (text the shell printed), `mark` (a note such as
 "resumed"), or `run` (the current run id). Records hold plain text only.
@@ -116,10 +116,18 @@ class Transcript:
             if os.name != "nt":
                 os.chmod(root, 0o700)
             prune(root, now=when)
-            path = root / f"{_stamp(when)}-{pid if pid is not None else os.getpid()}.jsonl"
             header = {"kind": "header", "v": VERSION, "started": when.isoformat(timespec="seconds"), "repo": repo}
-            with open(path, "w", encoding="utf-8", newline="\n") as f:
-                f.write(json.dumps(header) + "\n")
+            seq = len(list(root.glob(f"{_stamp(when)}-*.jsonl")))  # several transcripts can start in one second (a /repo switch)
+            while True:
+                path = root / f"{_stamp(when)}-{seq:03d}-{pid if pid is not None else os.getpid()}.jsonl"
+                try:
+                    f = open(path, "x", encoding="utf-8", newline="\n")  # never overwrite another transcript
+                except FileExistsError:
+                    seq += 1
+                    continue
+                with f:
+                    f.write(json.dumps(header) + "\n")
+                break
             if os.name != "nt":
                 os.chmod(path, 0o600)
         except OSError:

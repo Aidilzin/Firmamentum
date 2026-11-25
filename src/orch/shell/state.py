@@ -17,6 +17,8 @@ from ..runs import RunNotFound, find_run, is_stale, list_runs, load_meta
 from ..session import Session
 from ..theme import THEME_NAMES
 from .toolbar import Activity, ToolbarData
+from .transcript import DIR_NAME as TRANSCRIPT_DIR
+from .transcript import Transcript
 
 HISTORY_FILE = "shell_history"  # next to usage.db, never inside a repo
 PREFS_FILE = "shell.json"  # the last repo and theme; model overrides are never saved
@@ -50,6 +52,8 @@ class ShellSession:
         self._clock = clock
         self._glance: tuple[float, ToolbarData] | None = None
         self._warned_light = False
+        self.transcript: Transcript | None = None
+        self._recorded_run: str | None = None
         self.activity: Activity | None = None  # set by the run controller while a run works; shown in the status row
         self._choose_launch_repo_and_theme()
         self.run_id: str | None = self.newest_run()
@@ -91,6 +95,43 @@ class ShellSession:
             return None
         self._warned_light = True
         return "The light theme is hard to read on a dark terminal background. /theme dark switches back."
+
+    # ---- the transcript ----
+    def repo_key(self) -> str | None:
+        """What a transcript calls this repo: its configured name, else its folder."""
+        try:
+            r = self.session.repo()
+        except ConfigError:
+            return None
+        return r.name or str(r.path)
+
+    @property
+    def transcript_dir(self) -> Path:
+        return self.session.db_path.parent / TRANSCRIPT_DIR
+
+    def keeps_transcript(self) -> bool:
+        cfg = self.session.config_or_none
+        return cfg is None or cfg.ui.keep_transcript
+
+    def start_transcript(self) -> Transcript | None:
+        """Open a transcript for the current repo (closing the previous one) unless `ui.keep_transcript` is false."""
+        self.close_transcript()
+        if self.keeps_transcript():
+            self.transcript = Transcript.start(self.transcript_dir, self.repo_key(), self.session.env)
+            self._recorded_run = None
+            self.record_run()
+        return self.transcript
+
+    def close_transcript(self) -> None:
+        if self.transcript is not None:
+            self.transcript.close()
+            self.transcript = None
+
+    def record_run(self) -> None:
+        """Write the current run id to the transcript when it changed since the last time."""
+        if self.transcript is not None and self.run_id != self._recorded_run:
+            self._recorded_run = self.run_id
+            self.transcript.run(self.run_id)
 
     def remember(self, **values: str) -> None:
         save_prefs(self.prefs_path, {**load_prefs(self.prefs_path), **values})
