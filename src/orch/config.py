@@ -113,6 +113,7 @@ class RepoConfig(BaseModel):
 class UiConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     theme: Literal["dark", "light"] = "dark"
+    clear_on_start: bool = True  # the shell clears the visible screen (not the scrollback) before its welcome card
 
 
 class PostChecksConfig(BaseModel):

@@ -38,7 +38,7 @@ def no_real_cli(monkeypatch):
     monkeypatch.setattr(antigravity, "run_process", boom)
 
 
-def make_config(tmp_path, repos: dict[str, str] | None = None, repo_options: dict | None = None):
+def make_config(tmp_path, repos: dict[str, str] | None = None, repo_options: dict | None = None, ui: dict | None = None):
     """A config.yaml in tmp_path; `repos` maps a name to a folder name made under tmp_path."""
     data = yaml.safe_load((default_config_path().parent / "config.yaml").read_text(encoding="utf-8"))
     repos = {"demo": "proj"} if repos is None else repos
@@ -46,20 +46,24 @@ def make_config(tmp_path, repos: dict[str, str] | None = None, repo_options: dic
     for name, folder in repos.items():
         (tmp_path / folder).mkdir(exist_ok=True)
         data["repos"][name] = {"path": folder, "test_command": "pytest -q", **(repo_options or {})}
+    if ui:
+        data["ui"] = {**data.get("ui", {}), **ui}
     f = tmp_path / "config.yaml"
     f.write_text(yaml.safe_dump(data), encoding="utf-8")
     return f
 
 
-def make_session(tmp_path, repos: dict[str, str] | None = None, cwd=None, repo_options: dict | None = None, **kw) -> Session:
-    cfg = make_config(tmp_path, repos, repo_options)
+def make_session(tmp_path, repos: dict[str, str] | None = None, cwd=None, repo_options: dict | None = None, ui: dict | None = None, **kw) -> Session:
+    cfg = make_config(tmp_path, repos, repo_options, ui)
     kw.setdefault("env", {"NO_COLOR": "1"})  # plain text, so a test can compare what was printed
     return Session(config_path=cfg, cwd=cwd or tmp_path, db_path=tmp_path / "usage.db", ascii_=True, **kw)
 
 
-def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool = False, echoes: list[str] | None = None) -> list[str]:
+def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool = False, echoes: list[str] | None = None,
+          farewell: list[str] | None = None, clear=None) -> list[str]:  # fmt: skip
     """Type `keys` (use \r for Enter) into the shell; returns what it wrote, one string per console print. The echoed
-    input lines are not in it; pass a list as `echoes` to get them.
+    input lines are not in it; pass a list as `echoes` to get them. The closing `orch closed ...` line is not in it either
+    (pass `farewell` to get it); `clear` is what the shell calls to clear the screen at launch.
     `keys` may be a list of (seconds to wait first, text) for input that must arrive in steps, as a suggestion needs.
     The loop must see /exit (or Ctrl-D) in `keys`: a pipe that is never closed would block it forever."""
     chunks = [(0.0, keys)] if isinstance(keys, str) else keys
@@ -75,8 +79,12 @@ def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool
         feeder = threading.Thread(target=feed, daemon=True)
         feeder.start()
         sink = echoes if echoes is not None else []
-        run_shell(session, input=pipe, output=DummyOutput(), write=said.append, show_home=show_home, echo_write=sink.append)
+        run_shell(session, input=pipe, output=DummyOutput(), write=said.append, show_home=show_home, echo_write=sink.append, clear=clear)
         feeder.join(timeout=5)
+    if said and said[-1].startswith("orch closed"):
+        last = said.pop()
+        if farewell is not None:
+            farewell.append(last)
     return said
 
 

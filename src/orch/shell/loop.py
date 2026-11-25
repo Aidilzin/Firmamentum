@@ -59,14 +59,30 @@ def _show_welcome(shell: ShellSession, console: ShellConsole) -> None:
     console.print(welcome_card(welcome_data(shell), shell.session.theme, console.width))
 
 
+def farewell_text(shell: ShellSession, commands: int) -> str:
+    """`orch closed · 3 commands · last run <id> <status>`; the run part only when the shell knows a run."""
+    dot = shell.session.theme.dot
+    text = f"orch closed {dot} {commands} command{'' if commands == 1 else 's'}"
+    if shell.run_id:
+        shell.invalidate()
+        text += f" {dot} last run {shell.run_id}"
+        if shell.glance().run_status:
+            text += f" {shell.glance().run_status}"
+    return text
+
+
 def run_shell(session: Session, *, input=None, output=None, write: Callable[[str], None] | None = None, show_home: bool = True,
-              echo_write: Callable[[str], None] | None = None) -> int:  # fmt: skip
+              echo_write: Callable[[str], None] | None = None, clear: Callable[[], None] | None = None) -> int:  # fmt: skip
     shell = ShellSession(session)
-    console = ShellConsole(lambda: session.theme, write=write, echo_write=echo_write)
-    if show_home:
-        _show_welcome(shell, console)
+    console = ShellConsole(lambda: session.theme, write=write, echo_write=echo_write, clear=clear)
+    commands = 0
     # the app session carries the injected input and output to the input box and to patch_stdout alike
     with create_app_session(input=input, output=output), patch_stdout(raw=True):
+        if show_home:
+            cfg = session.config_or_none
+            if cfg is None or cfg.ui.clear_on_start:
+                console.clear()  # the visible screen only, so the card starts at the top and the scrollback stays
+            _show_welcome(shell, console)
         box = InputBox(shell, CappedFileHistory(shell.history_path), OrchCompleter(shell))
 
         def confirm(question: str) -> bool:
@@ -85,6 +101,7 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             except EOFError:  # Ctrl-D
                 break
             if text.strip():
+                commands += 1
                 console.echo(text)
             try:
                 if not handle_line(shell, text, console, confirm):
@@ -92,4 +109,5 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             except KeyboardInterrupt:
                 console.line("interrupted", "warning")
             shell.invalidate()  # a command may have changed the run, the tokens or the cooldowns
+        console.line(farewell_text(shell, commands), "dim")  # one quiet line instead of clearing the screen
     return 0

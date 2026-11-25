@@ -110,3 +110,9 @@ def test_empty_role_list_rejected(tmp_path):
     d["roles"]["scout"] = []
     with pytest.raises(ConfigError, match="scout"):
         load_config(_write(tmp_path, d))
+
+
+def test_clear_on_start_defaults_to_true_and_can_be_turned_off():
+    from orch.config import UiConfig
+
+    assert UiConfig().clear_on_start is True and UiConfig(clear_on_start=False).clear_on_start is False
