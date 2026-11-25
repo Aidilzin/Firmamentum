@@ -83,6 +83,7 @@ def _repo(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Con
     shell.run_id = shell.newest_run()
     shell.invalidate()
     shell.remember(repo=keep)
+    shell.start_transcript()  # sessions are kept per repo: a new repo starts a new transcript
     console.line(f"repo: {repo.name or repo.path.name}  {repo.path}")
     return True
 

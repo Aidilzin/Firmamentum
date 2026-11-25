@@ -36,7 +36,15 @@ def test_the_first_line_names_the_repo_and_the_rest_are_records(tmp_path):
     assert rows[1] == {"t": "2026-11-26T10:15:02+00:00", "kind": "echo", "text": "/status"}
     assert rows[2]["kind"] == "out" and rows[2]["text"] == "no runs\nsecond line"
     assert rows[3] == {"kind": "run", "id": "20261126T101500Z-x"}
-    assert t.path.name == "20261126T101502Z-1.jsonl" and t.path.parent == tmp_path / "transcripts"
+    assert t.path.name == "20261126T101502Z-000-1.jsonl" and t.path.parent == tmp_path / "transcripts"
+
+
+def test_transcripts_started_in_the_same_second_never_overwrite_each_other_and_sort_oldest_first(tmp_path):
+    made = [start(tmp_path, f"r{i}", T0, 7) for i in range(3)]
+    for t in made:
+        t.add("echo", t.path.name, T0)
+    assert len({t.path for t in made}) == 3 and sorted(t.path.name for t in made) == [t.path.name for t in made]
+    assert [lines_of(t)[0]["repo"] for t in made] == ["r0", "r1", "r2"]
 
 
 def test_the_repo_can_be_a_folder_path_or_none(tmp_path):

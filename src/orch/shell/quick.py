@@ -94,15 +94,17 @@ def show(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Conf
     run_dir = _run_dir(shell, cmd)
     _, stored = services.stored_plan(target, run_dir.name)
     console.line(f"Run: {run_dir.name}")
-    console.line(format_plan(stored) if stored is not None else "(no plan stored: the run failed or is incomplete)")
+    with console.private("(plan not stored)"):
+        console.line(format_plan(stored) if stored is not None else "(no plan stored: the run failed or is incomplete)")
     return True
 
 
 def diff(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Confirm) -> bool:
     target = shell.session.repo(_repo_arg(cmd))
     step = cmd.values("--step")
-    for part in services.diff_run(target, _run_dir(shell, cmd), step[0] if step else None):
-        console.line((part.header or "") + part.text)
+    with console.private("(diff not stored)"):
+        for part in services.diff_run(target, _run_dir(shell, cmd), step[0] if step else None):
+            console.line((part.header or "") + part.text)
     return True
 
 
