@@ -62,3 +62,26 @@ def test_welcome_data_reads_the_session(tmp_path):
     s.set_repo("demo")
     d = welcome_data(ShellSession(s))
     assert d.repo == "demo" and d.path.endswith("proj") and not d.sandbox_off
+
+
+def test_ascii_mode_has_no_non_ascii_character_anywhere_in_the_shell_look(tmp_path):
+    from orch.shell.menu import menu_rows
+    from orch.shell.toolbar import Activity, ToolbarData, status_row, toolbar_text
+    from prompt_toolkit.completion import Completion
+
+    t = Theme("dark", color=False, ascii_=True)
+    long_path = WelcomeData(repo="demo", path="C:\\" + "x" * 100)
+    texts = [render(DATA, t, 80), render(long_path, t, 80), render(DATA, t, 50)]
+    data = ToolbarData("demo", run_id="20261121T155612Z-x", run_status="done", tokens_5h=5, sandbox_off=True, cooldowns=("claude:sonnet until 18:00",))
+    for width in (200, 80, 40):
+        texts.append("".join(s for _, s in status_row(data, None, t, width, 0.0)))
+        texts.append("".join(s for _, s in status_row(data, Activity("builder", "building s2", 0.0), t, width, 3.0)))
+    texts.append("".join(s for _, s in toolbar_text(data, t)))
+    comps = [Completion(f"/c{i}", -1, display_meta="m") for i in range(12)]
+    texts += ["".join(s for _, s in row) for row in menu_rows(comps, 3, 100, t)]
+    shell = ShellSession(make_session(tmp_path))
+    from orch.shell.loop import farewell_text
+
+    texts.append(farewell_text(shell, 2))
+    for text in texts:
+        assert text.isascii(), text

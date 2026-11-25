@@ -86,8 +86,8 @@ def constellation(view: RunView, theme: Theme) -> Text:
     if view.steps:
         focus = view.steps[view.step_index - 1]
         t.append(f"  step {view.step_index} of {view.step_count}", style=theme.style("text"))
-        t.append(f" · {RUN_WORD.get(view.status, view.status)}", style=theme.style("text", bold=True))
-        t.append(f" · {focus.title}", style=theme.style("dim"))
+        t.append(f" {theme.dot} {RUN_WORD.get(view.status, view.status)}", style=theme.style("text", bold=True))
+        t.append(f" {theme.dot} {focus.title}", style=theme.style("dim"))
     return t
 
 
@@ -107,7 +107,7 @@ def demon_lines(view: RunView, theme: Theme) -> list[Text]:
     """`glyph Name  what it did / is doing      model · tokens|time` per demon that has run or is running."""
     out = []
     for d in view.demons:
-        right = " · ".join(x for x in (
+        right = f" {theme.dot} ".join(x for x in (
             d.model, fmt_elapsed(d.elapsed) if d.running and d.elapsed is not None else fmt_tokens(d.tokens)) if x)  # fmt: skip
         t = Text()
         t.append(theme.demon_glyph(d.role) + " ", style=theme.demon_style(d.role, bold=True))

@@ -13,11 +13,11 @@ from rich.panel import Panel
 from rich.text import Text
 
 from ..config import ConfigError
+from ..home import WORDMARK  # one wordmark for the card and the one-shot home screen
 from ..theme import DEMONS, Theme
 from ..view import fmt_tokens
 from .state import ShellSession
 
-WORDMARK = "orch · Firmamentum v2"
 CARD_WIDTH = 64
 NARROW = 60  # below this many columns the card has no border
 LABEL = 9  # width of the dim label column
@@ -44,11 +44,11 @@ def welcome_data(shell: ShellSession) -> WelcomeData:
     return WelcomeData(repo=g.repo, path=path, sandbox_off=g.sandbox_off, tokens_5h=g.tokens_5h, config_error=session.config_error)
 
 
-def _fit(text: str, room: int) -> str:
+def _fit(text: str, room: int, ellipsis: str = "…") -> str:
     """`text` cut from the left with an ellipsis so it fits `room` cells (the end of a path is the useful part)."""
-    if room <= 1:
+    if room <= len(ellipsis):
         return ""
-    return text if len(text) <= room else "…" + text[-(room - 1) :]
+    return text if len(text) <= room else ellipsis + text[-(room - len(ellipsis)) :]
 
 
 def _box(theme: Theme):
@@ -65,12 +65,12 @@ def welcome_card(data: WelcomeData, theme: Theme, columns: int = 100):
     def row(label: str, value: str, style: str = text) -> None:
         t = Text()
         t.append(f"{label:<{LABEL}}", style=dim)
-        t.append(_fit(value, inner - LABEL), style=style)
+        t.append(_fit(value, inner - LABEL, "..." if theme.ascii else "…"), style=style)
         lines.append(t)
 
     mark = Text()
     mark.append(theme.demon_glyph("planner") + " ", style=theme.demon_style("planner", bold=True))
-    mark.append(WORDMARK, style=theme.demon_style("planner", bold=True))
+    mark.append(WORDMARK.format(dot=theme.dot), style=theme.demon_style("planner", bold=True))
     lines += [mark, Text("")]
     if data.config_error:
         row("config", data.config_error.splitlines()[0] if data.config_error else "", theme.style("error"))

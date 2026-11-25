@@ -4,9 +4,9 @@ exit: 0
 [s1] builder ran orch-test 0 times
 [s1] done <SHA>
 
-*  step 1 of 1 · done · Do s1
+*  step 1 of 1 - done - Do s1
 sandbox: docker
-# Maxwell   built 1 step                sonnet · 200
+# Maxwell   built 1 step                sonnet - 200
 
 Run: <RUN>  status: done  time: <T>
 Branch: orch/<RUN>  Worktree: <TMP>/orch-wt/demo/<RUN>

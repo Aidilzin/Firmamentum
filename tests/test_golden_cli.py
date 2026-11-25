@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 import yaml
 from git_helpers import git
-from golden_helpers import check, invoke
+from golden_helpers import GOLDEN_DIR, check, invoke
 from plan_factory import good_plan, step
 from test_cancel import cancelled_result, cancels
 from test_executor import FILE_CMD, FakeBuilder, edit, env, fail, report  # noqa: F401  (env is a fixture)
@@ -586,3 +586,13 @@ def test_merge_of_a_run_that_is_not_done(g, monkeypatch):
     run_dir = _stopped_run(g, monkeypatch)
     g[3]("merge_not_done", invoke(["merge", run_dir.name, "--repo", "demo"]))
     g[3]("merge_unknown_run", invoke(["merge", "nope", "--repo", "demo"]))
+
+
+def test_every_golden_is_pure_ascii():
+    """The goldens run with --ascii, so a non-ASCII character in one is a glyph that ASCII mode failed to replace."""
+    bad = {}
+    for f in sorted(GOLDEN_DIR.glob("*.txt")):
+        chars = {c for c in f.read_text(encoding="utf-8") if ord(c) > 127}
+        if chars:
+            bad[f.name] = "".join(sorted(chars))
+    assert not bad, bad

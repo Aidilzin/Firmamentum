@@ -1,6 +1,6 @@
 exit: 0
 --- output ---
-.  step 1 of 1 · paused · Do s1
+.  step 1 of 1 - paused - Do s1
 sandbox: docker
 
 Run: <RUN>  status: paused  time: <T>
