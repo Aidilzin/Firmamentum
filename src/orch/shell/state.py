@@ -55,6 +55,7 @@ class ShellSession:
         self.transcript: Transcript | None = None
         self._recorded_run: str | None = None
         self.activity: Activity | None = None  # set by the run controller while a run works; shown in the status row
+        self.repo_from_cwd = False  # True when the folder the shell opened in is inside a configured repo
         self._choose_launch_repo_and_theme()
         self.run_id: str | None = self.newest_run()
 
@@ -63,7 +64,8 @@ class ShellSession:
         """The repo: the configured repo the current folder is in (the deepest one), else the remembered repo, else the folder.
         The theme: the remembered one, unless --theme or ORCH_THEME chose one."""
         prefs = load_prefs(self.prefs_path)
-        if not self._repo_from_cwd():
+        self.repo_from_cwd = self._repo_from_cwd()
+        if not self.repo_from_cwd:
             saved = prefs.get("repo")
             if isinstance(saved, str) and saved:
                 try:

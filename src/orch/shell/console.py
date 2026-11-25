@@ -129,6 +129,16 @@ class ShellConsole:
         if tr is not None:
             tr.add("echo", text)
 
+    def replay(self, heading: str, lines: list[tuple[str, str]]) -> None:
+        """Show an earlier session again, dim: a heading, then its typed lines (with the prompt mark) and output.
+        Not recorded: the caller copies what it wants to keep into the new transcript."""
+        theme = self.theme
+        dim = theme.style("dim")
+        rows = [Text(safe(heading), style=dim)]
+        for kind, text in lines:
+            rows.append(Text(f"{theme.prompt_mark()} {safe(text)}" if kind == "echo" else safe(text), style=dim))
+        self._write(self.render(*rows))
+
     def demon(self, role: str, text: str) -> None:
         """A line from a demon: its glyph and name in its colour, the text beside them (wrapped text hangs under the text)."""
         theme = self.theme

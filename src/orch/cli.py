@@ -67,6 +67,7 @@ def _main(
     ctx: typer.Context,
     theme: Optional[str] = typer.Option(None, "--theme", help="Colour theme: dark or light (default: config ui.theme, ORCH_THEME, else dark)."),
     ascii_: bool = typer.Option(False, "--ascii", help="ASCII glyphs only (automatic when the terminal cannot show the star glyphs)."),
+    continue_: bool = typer.Option(False, "--continue", "-c", help="Open the shell and continue this repo's newest session (its last lines, repo and current run)."),
 ) -> None:
     """Choose the theme; with no subcommand, show the home screen."""
     session = Session(theme=theme, ascii_=ascii_)  # a config that cannot be loaded is kept as session.config_error
@@ -76,11 +77,16 @@ def _main(
     except ValueError as e:
         typer.echo(f"Error: {e}", err=True)
         raise typer.Exit(2)
+    if continue_ and ctx.invoked_subcommand is not None:
+        typer.echo("Error: --continue only opens the shell; use it on its own (orch -c) or as orch shell -c.", err=True)
+        raise typer.Exit(2)
     if ctx.invoked_subcommand is None:
         if _wants_shell():
             from .shell import run_shell
 
-            raise typer.Exit(run_shell(session))
+            raise typer.Exit(run_shell(session, continue_session=continue_))
+        if continue_:
+            typer.echo("Note: --continue needs a terminal; showing the home screen.", err=True)
         console = Console()
         data = home_mod.build_home(session.config_or_none, session.db_path, config_error=session.config_error)
         for line in home_mod.render_home(data, session.theme):
@@ -88,14 +94,17 @@ def _main(
 
 
 @app.command("shell")
-def shell_cmd(ctx: typer.Context) -> None:
+def shell_cmd(
+    ctx: typer.Context,
+    continue_: bool = typer.Option(False, "--continue", "-c", help="Continue this repo's newest session."),
+) -> None:
     """Open the interactive shell (needs a terminal; ignores ORCH_NO_SHELL)."""
     if not _is_terminal():
         typer.echo("Error: orch shell needs a terminal (stdin and stdout must not be redirected).", err=True)
         raise typer.Exit(2)
     from .shell import run_shell
 
-    raise typer.Exit(run_shell(ctx.obj))
+    raise typer.Exit(run_shell(ctx.obj, continue_session=continue_))
 
 
 @app.command()
