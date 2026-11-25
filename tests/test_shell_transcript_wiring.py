@@ -97,3 +97,32 @@ def test_what_a_demon_says_is_shown_but_never_recorded(tmp_path):
     r.console.demon("builder", "RAW AGENT TEXT")
     assert "RAW AGENT TEXT" in r.said
     assert "RAW AGENT TEXT" not in r.shell.transcript.path.read_text(encoding="utf-8")
+
+
+def test_forget_deletes_every_transcript_after_a_yes_and_the_session_goes_on_recording(tmp_path):
+    from orch.shell.state import ShellSession  # noqa: F401
+
+    drive(in_demo(tmp_path), "/runs\r/exit\r")
+    assert len(files(tmp_path)) == 1
+    r = rig(tmp_path)
+    r.console = ShellConsole(lambda: r.shell.session.theme, write=r.out.append, width=100, transcript=lambda: r.shell.transcript)
+    r.run("/repo demo")
+    r.shell.transcript.add("echo", "/something", None)
+    r.answer = False
+    r.run("/forget")
+    before = len(files(tmp_path))
+    assert before >= 2
+    assert "Kept." in r.said and len(files(tmp_path)) == before and r.asked and "Delete every saved session transcript" in r.asked[0]
+    r.answer = True
+    r.run("/forget")
+    assert f"Deleted {before} saved session transcripts." in r.said
+    left = files(tmp_path)
+    assert len(left) == 1 and left[0] == r.shell.transcript.path  # a fresh one for the rest of this session
+    assert "Deleted" in "".join(texts(left[0]))  # and it records what happens next
+
+
+def test_forget_with_nothing_saved_does_not_ask(tmp_path):
+    r = rig(tmp_path)
+    r.shell.close_transcript()
+    r.run("/forget")
+    assert r.said == "No saved session transcripts.\n" and r.asked == []

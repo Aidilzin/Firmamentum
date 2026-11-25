@@ -100,6 +100,8 @@ Next: build steps 5 and 6 of the plan, now "run controller" (`/plan /run /exec /
 
 ## Hand checks (Windows Terminal first, then the PowerShell 5.1 console; no model call)
 
+(The first list below is from the look and feel pass; the lists for the follow-ups and `orch -c` come after the sections that describe them.)
+
 1. `uv run orch`: the card, the box at the bottom, the status row. Also `--theme light`, `--ascii`, `$env:NO_COLOR=1`.
 2. Type `/`: the menu opens under the box; up and down, Tab, Enter, Esc. Try `/st` Enter (runs `/status`), `/an` Enter (stays as
    `/answer `), `/run` Enter ("needs task"), `/exit` Enter. Then `/status ` and the run-id menu.
@@ -110,3 +112,38 @@ Next: build steps 5 and 6 of the plan, now "run controller" (`/plan /run /exec /
 7. PowerShell 5.1 console: square corners shown? glyphs or the ASCII fallback? colours? Does the inline box redraw cleanly?
 8. `/ascii on` and `/theme light` change the next box at once. A `[y/N]` question (`/doctor --live`, answer `n`) shows the
    question in the frame's top edge and leaves `question [y/N] n` in scrollback.
+
+# Follow-ups after the first hand checks, and `orch -c`
+
+26 Nov 2026 · commits `Fix 1` to `Fix 3`, follow-ups a and b, `Continue 1/4` to `4/4`. Fakes only.
+
+- **Clear on launch** (`ui.clear_on_start`, default true): `ESC[2J ESC[H`, never `ESC[3J`, so the scrollback is not touched on purpose.
+  On the legacy Win32 console API (not Windows Terminal) prompt_toolkit's own clear is used, which clears that console's whole buffer.
+- **Closing line**: `orch closed · N commands · last run <id> <status>`, printed after the transcript is closed so it is not saved.
+- **ASCII mode** has no U+00B7: `Theme.dot`. A test fails if a golden holds any non-ASCII character.
+- **Background detection** (`termbg.py`): OSC 11, 0.25 s, only in the interactive shell, only when no theme is set. The input is drained
+  afterwards (a 0.05 s settle after a timeout, 0.01 s of quiet after an answer) so a late answer is not typed into the box. Skipped in
+  the classic PowerShell 5.1 console (same test as square corners), with `NO_COLOR`, with `TERM=dumb`, and without a terminal.
+- **Transcripts** (`shell/transcript.py`, `shell/resume.py`): see the README, "Continuing a session". Decisions worth knowing:
+  - the repo is the first line of each file, so "this repo's newest session" needs no index; a `/repo` switch starts a new file;
+  - names are `<UTC start>-<seq>-<pid>.jsonl`; the sequence number stopped two transcripts started in the same second from
+    overwriting each other (found by a test, and it would have lost a session after a quick `/repo`);
+  - `--continue` copies the lines it shows into the new transcript, so chains of continued sessions keep their history;
+  - the notice and the replay are written without being recorded; the closing line is not recorded;
+  - `ShellConsole.demon` is never recorded (agent text); `ShellConsole.private(placeholder)` is how `/diff` and `/show` keep their
+    bodies out; the run controller must use it for anything that can hold repo content;
+  - a transcript that cannot be written never stops the shell.
+
+## Hand checks for the follow-ups and `orch -c`
+
+1. Launch in Windows Terminal: the card starts on the top line, and scrolling up still shows what was there before.
+2. `/exit`: one dim line `orch closed ...` and no screen clear. Same with Ctrl-D.
+3. `orch --theme light` on a dark terminal prints the warning once; with no theme set, the shell picks the terminal's own. Check that
+   nothing the terminal answered shows up in the input box, in Windows Terminal and in the PowerShell 5.1 window (no query is sent there).
+4. In a configured repo: run a few commands, `/exit`, then `orch -c`: the last lines are shown dim under a `-- resumed ... --` line, the
+   repo and run are as before. Do it again to see the chain keep the older lines.
+5. From a folder outside every repo: `orch -c` names the repo it picked and moves to it.
+6. `orch -c` in a repo with no earlier session says so and starts normally. `orch -c status` and `orch -c | more` behave as documented.
+7. Look at a file in `%LOCALAPPDATA%\orch\transcripts` after a session that used `/answer`, `/show` and a pasted token: no text of the
+   answer, `(plan not stored)`, `[redacted]`.
+8. `/forget` asks, deletes, and the shell keeps working; `ui.keep_transcript: false` makes `orch -c` say transcripts are off.

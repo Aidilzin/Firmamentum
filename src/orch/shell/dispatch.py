@@ -12,6 +12,7 @@ from ..config import ROLE_NAMES, ConfigError
 from ..runs import RunNotFound
 from ..theme import THEME_NAMES, demon_label
 from .console import ShellConsole
+from . import transcript
 from .parse import Command, Empty, ParseError, Parsed, Task
 from .registry import COMMANDS, REGISTRY
 from .quick import QUICK_COMMANDS
@@ -162,7 +163,29 @@ def _clear(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Co
     return True
 
 
+def _forget(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Confirm) -> bool:
+    """Delete every saved transcript (of every repo, this session's included); the session goes on and records from here."""
+    found = [p for p in shell.transcript_dir.glob("*.jsonl") if transcript.read_header(p) is not None] if shell.transcript_dir.is_dir() else []
+    if not found:
+        console.line("No saved session transcripts.")
+        return True
+    if not confirm(REGISTRY["forget"].confirm or "Delete the saved transcripts?"):
+        console.line("Kept.")
+        return True
+    shell.close_transcript()
+    removed = 0
+    for p in found:
+        try:
+            p.unlink()
+            removed += 1
+        except OSError:
+            pass
+    shell.start_transcript()
+    console.line(f"Deleted {removed} saved session transcript{'' if removed == 1 else 's'}.")
+    return True
+
+
 SESSION_COMMANDS: dict[str, Handler] = {
-    "exit": _exit, "help": _help, "repo": _repo, "use": _use, "model": _model, "theme": _theme, "ascii": _ascii, "clear": _clear,
+    "exit": _exit, "help": _help, "repo": _repo, "use": _use, "model": _model, "theme": _theme, "ascii": _ascii, "clear": _clear, "forget": _forget,
 }  # fmt: skip
 COMMAND_HANDLERS: dict[str, Handler] = {**SESSION_COMMANDS, **QUICK_COMMANDS}
