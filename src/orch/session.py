@@ -58,6 +58,7 @@ class Session:
         self._base: Config | None = None
         self._applied: Config | None = None  # _base with the overrides; rebuilt when either changes
         self._theme: Theme | None = None
+        self._background: str | None = None  # `dark` or `light` as the terminal reported it (the shell asks once at launch)
         self.config_error: str | None = None
         if load:
             self.reload()
@@ -104,13 +105,22 @@ class Session:
         """--theme > ORCH_THEME > config ui.theme > dark. Raises ValueError for an unknown name, as `resolve_theme` does."""
         if self._theme is None:
             cfg = self._base
-            self._theme = resolve_theme(self._theme_name, self._ascii, cfg.ui.theme if cfg else None, self.env, self._stream)
+            self._theme = resolve_theme(self._theme_name, self._ascii, cfg.ui.theme if cfg else None, self.env, self._stream, detected=self._background)
         return self._theme
 
     def set_theme(self, name: str | None, ascii_: bool | None = None) -> None:
         self._theme_name = name
         if ascii_ is not None:
             self._ascii = ascii_
+        self._theme = None
+
+    @property
+    def background(self) -> str | None:
+        """`dark`, `light` or None: what the terminal said its background is. Used for the theme only when none is set."""
+        return self._background
+
+    def set_background(self, background: str | None) -> None:
+        self._background = background
         self._theme = None
 
     def set_ascii(self, on: bool) -> None:

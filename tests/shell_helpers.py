@@ -60,7 +60,7 @@ def make_session(tmp_path, repos: dict[str, str] | None = None, cwd=None, repo_o
 
 
 def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool = False, echoes: list[str] | None = None,
-          farewell: list[str] | None = None, clear=None) -> list[str]:  # fmt: skip
+          farewell: list[str] | None = None, clear=None, detect=None) -> list[str]:  # fmt: skip
     """Type `keys` (use \r for Enter) into the shell; returns what it wrote, one string per console print. The echoed
     input lines are not in it; pass a list as `echoes` to get them. The closing `orch closed ...` line is not in it either
     (pass `farewell` to get it); `clear` is what the shell calls to clear the screen at launch.
@@ -79,7 +79,7 @@ def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool
         feeder = threading.Thread(target=feed, daemon=True)
         feeder.start()
         sink = echoes if echoes is not None else []
-        run_shell(session, input=pipe, output=DummyOutput(), write=said.append, show_home=show_home, echo_write=sink.append, clear=clear)
+        run_shell(session, input=pipe, output=DummyOutput(), write=said.append, show_home=show_home, echo_write=sink.append, clear=clear, detect=detect)
         feeder.join(timeout=5)
     if said and said[-1].startswith("orch closed"):
         last = said.pop()

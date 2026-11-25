@@ -201,7 +201,7 @@ Typing `orch` in a terminal opens a shell that stays open, like `claude` or `agy
 | Loschmidt | reviewer | ↺ | `<` | `#BB9AF7` | `#7A4FC2` |
 | Descartes | repair | ✚ | `+` | `#F38BA8` | `#B4235A` |
 
-**Theme.** Dark is the default. Choose with, in this order: `--theme dark|light` (before the subcommand: `orch --theme light status ...`), the `ORCH_THEME` environment variable, or `ui: { theme: light }` in `config.yaml`. No background colour is ever set. `NO_COLOR` turns colour off and keeps the glyphs. `--ascii`, or a terminal that cannot encode the glyphs, switches to `* o # < +` and `[ok] [!] [x]`.
+**Theme.** Choose with, in this order: `--theme dark|light` (before the subcommand: `orch --theme light status ...`), the `ORCH_THEME` environment variable, `ui: { theme: light }` in `config.yaml`, or what `/theme` remembered in the shell. When none of those is set, the shell asks the terminal for its background colour once at launch (OSC 11, 0.25 s at most; Windows Terminal, VS Code, iTerm2, kitty and xterm answer) and picks dark or light to match. If the terminal does not answer, or the shell is not running, the default is dark; the one-shot commands never ask. The shell warns once when the light theme is used on a terminal that reported a dark background. No background colour is ever set. `NO_COLOR` turns colour off and keeps the glyphs. `--ascii`, or a terminal that cannot encode the glyphs, switches to `* o # < +` and `[ok] [!] [x]`.
 
 **`orch doctor`.** Prints `✓` / `!` / `✗` per check with a one-line fix, never a secret value, and exits 1 if any check is `✗`. It checks Python, `uv`, `git`, `claude` and `agy` (found, `--version`, on PATH), `ANTHROPIC_API_KEY` / `AUTH_TOKEN` / `BASE_URL` in the process and the Windows user environment, `~/.claude/settings.json` (an `ANTHROPIC_*` `env` block, or a local `model` such as `qwen3:8b`, which points Claude Code away from your Pro login), the Claude login type (via `claude auth status`, which makes no model call; `agy` has no such command, so doctor tells you to check it by hand), `config.yaml`, each repo (path, git, `test_command`), that the worktree root and usage DB are writable, `tzdata`, and active cooldowns. `agy` missing is `!`, and `✗` only when planner, builder, reviewer or repair lists agy entries only (scout is opt-in: it shows `!` "orch run --scout will not work"). `orch doctor --live` asks for confirmation, then sends one "Reply PONG" to each CLI (cheapest model) to prove the logins work; it costs plan quota, so it is off by default.
 
@@ -232,7 +232,7 @@ max_repair_rounds: 3
 allow_agy_reviewer: false               # agy only reviews when true (its read-only mode is only partly verified)
 post_checks:                            # optional: file patterns that stop a step for approval (defaults shown in "Safety model")
   protected_words: [secret, credential, token, password, auth, payment]
-ui: { theme: dark, clear_on_start: true }  # theme: dark | light (optional); clear_on_start: the shell clears the visible screen when it opens (default true)
+ui: { theme: dark, clear_on_start: true }  # theme: dark | light (optional; unset = follow the terminal in the shell); clear_on_start: the shell clears the visible screen when it opens (default true)
 sandbox: { image: "orch-sbx:py312", memory: 4g, cpus: 4 }   # optional; these are the defaults (see "Security model and limits")
 repos:                                  # the ONLY source of test commands
   orch:     { path: ".", test_command: "uv run pytest -q", retest_command: "uv run pytest -q --lf" }
