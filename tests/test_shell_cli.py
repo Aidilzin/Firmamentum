@@ -58,3 +58,33 @@ def test_the_shell_exit_code_is_passed_on(tmp_path, monkeypatch):
 def test_a_subcommand_never_opens_the_shell(tmp_path, monkeypatch, opened):
     r = _run(tmp_path, monkeypatch, ["version"], terminal=True)
     assert r.exit_code == 0 and opened == []
+
+
+@pytest.fixture
+def opened_with(monkeypatch):
+    calls = []
+    monkeypatch.setattr("orch.shell.run_shell", lambda session, **kw: calls.append(kw) or 0)
+    return calls
+
+
+def test_dash_c_and_shell_dash_c_open_the_shell_in_continue_mode(tmp_path, monkeypatch, opened_with):
+    assert _run(tmp_path, monkeypatch, ["-c"], terminal=True).exit_code == 0
+    assert _run(tmp_path, monkeypatch, ["--continue"], terminal=True).exit_code == 0
+    assert _run(tmp_path, monkeypatch, ["shell", "-c"], terminal=True).exit_code == 0
+    assert [c.get("continue_session") for c in opened_with] == [True, True, True]
+
+
+def test_a_plain_launch_does_not_continue(tmp_path, monkeypatch, opened_with):
+    _run(tmp_path, monkeypatch, [], terminal=True)
+    _run(tmp_path, monkeypatch, ["shell"], terminal=True)
+    assert [c.get("continue_session") for c in opened_with] == [False, False]
+
+
+def test_continue_with_a_subcommand_is_refused(tmp_path, monkeypatch, opened_with):
+    r = _run(tmp_path, monkeypatch, ["-c", "version"], terminal=True)
+    assert r.exit_code == 2 and "--continue only opens the shell" in (r.output + r.stderr) and opened_with == []
+
+
+def test_continue_without_a_terminal_shows_the_home_screen_and_says_why(tmp_path, monkeypatch, opened_with):
+    r = _run(tmp_path, monkeypatch, ["-c"], terminal=False)
+    assert r.exit_code == 0 and "Firmamentum" in r.output and "--continue needs a terminal" in (r.output + r.stderr) and opened_with == []

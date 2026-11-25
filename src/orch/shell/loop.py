@@ -14,6 +14,7 @@ from .complete import OrchCompleter
 from .console import ShellConsole
 from .dispatch import dispatch
 from .inputbox import InputBox
+from . import resume as resume_mod
 from .parse import parse_line
 from .registry import REGISTRY
 from .state import ShellSession
@@ -60,6 +61,24 @@ def _show_welcome(shell: ShellSession, console: ShellConsole) -> None:
     console.print(welcome_card(welcome_data(shell), shell.session.theme, console.width))
 
 
+def _show_resumed(shell: ShellSession, console: ShellConsole, resume: resume_mod.Resume) -> None:
+    """The notice, then the last lines of the earlier session shown again and copied into the new transcript."""
+    if resume.notice:
+        console.replay(resume.notice, [])  # not recorded: it says what was picked, it is not part of the session
+    saved = resume.saved
+    if saved is None:
+        return
+    when = saved.started.astimezone().strftime("%d %b %H:%M")
+    rule = shell.session.theme.sym("line") * 2
+    heading = f"{rule} resumed: session of {when}, repo {saved.repo}, last {len(saved.lines)} lines {rule}"
+    console.replay(heading, saved.lines)
+    t = shell.transcript
+    if t is not None:  # carried forward, so the session after this one can still see them
+        t.add("mark", f"resumed: session of {when}")
+        for kind, text in saved.lines:
+            t.add(kind, text)
+
+
 def farewell_text(shell: ShellSession, commands: int) -> str:
     """`orch closed · 3 commands · last run <id> <status>`; the run part only when the shell knows a run."""
     dot = shell.session.theme.dot
@@ -74,13 +93,14 @@ def farewell_text(shell: ShellSession, commands: int) -> str:
 
 def run_shell(session: Session, *, input=None, output=None, write: Callable[[str], None] | None = None, show_home: bool = True,
               echo_write: Callable[[str], None] | None = None, clear: Callable[[], None] | None = None,
-              detect: Callable[[], str | None] | None = None) -> int:  # fmt: skip
+              detect: Callable[[], str | None] | None = None, continue_session: bool = False) -> int:  # fmt: skip
     shell = ShellSession(session)
     if detect is None and input is None and output is None and termbg.usable(session.env):
         detect = termbg.detect_background  # the real terminal: ask it (tests inject `input` and never ask)
     if detect is not None:
         session.set_background(detect())  # before the card and the box, so the theme is final from the first line
     console = ShellConsole(lambda: session.theme, write=write, echo_write=echo_write, clear=clear, transcript=lambda: shell.transcript)
+    resume = resume_mod.choose(shell) if continue_session else None  # may move the shell to another repo and run
     commands = 0
     # the app session carries the injected input and output to the input box and to patch_stdout alike
     with create_app_session(input=input, output=output), patch_stdout(raw=True):
@@ -93,6 +113,8 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             if warning:
                 console.line(warning, "warning")
         shell.start_transcript()
+        if resume is not None:
+            _show_resumed(shell, console, resume)
         box = InputBox(shell, CappedFileHistory(shell.history_path), OrchCompleter(shell))
 
         def confirm(question: str) -> bool:
