@@ -6,7 +6,7 @@ import pytest
 from prompt_toolkit.history import FileHistory
 
 from orch.shell.loop import MAX_HISTORY, CappedFileHistory
-from shell_helpers import drive, make_session, no_real_cli  # noqa: F401
+from shell_helpers import RUN_ID, drive, make_run, make_session, no_real_cli  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures("no_real_cli")
 
@@ -86,3 +86,39 @@ def test_a_quick_command_runs_through_the_real_loop_and_a_bad_line_does_not_stop
     said = drive(s, "/repo demo\r/runs\r/run\r/runs --bogus\r/exit\r")
     assert said[0].startswith("repo: demo") and said[1] == "(no runs)\n"
     assert "/run needs task" in said[2] and "Unknown flag --bogus" in said[3]
+
+
+def test_the_screen_is_cleared_once_before_the_card_unless_configured_off(tmp_path):
+    clears: list[int] = []
+    order: list[str] = []
+    said = drive(make_session(tmp_path), "/exit\r", show_home=True, clear=lambda: (clears.append(1), order.append("clear")))
+    assert clears == [1] and "Firmamentum" in "".join(said)
+    off = tmp_path / "off"
+    off.mkdir()
+    clears.clear()
+    drive(make_session(off, ui={"clear_on_start": False}), "/exit\r", show_home=True, clear=lambda: clears.append(1))
+    assert clears == []
+    drive(make_session(tmp_path), "/exit\r", show_home=False, clear=lambda: clears.append(1))
+    assert clears == []  # nothing to clear when no card is printed
+
+
+def test_the_shell_ends_with_one_quiet_line_that_counts_commands(tmp_path):
+    farewell: list[str] = []
+    said = drive(make_session(tmp_path), "/help\r\r/version\r/exit\r", farewell=farewell)
+    assert farewell == ["orch closed - 3 commands\n"]  # ascii here: `-` instead of the middle dot; the empty line is not counted
+    assert said and all("orch closed" not in chunk for chunk in said)
+    one: list[str] = []
+    drive(make_session(tmp_path), "\x04", farewell=one)  # Ctrl-D: no commands
+    assert one == ["orch closed - 0 commands\n"]
+    one.clear()
+    drive(make_session(tmp_path), "/exit\r", farewell=one)
+    assert one == ["orch closed - 1 command\n"]
+
+
+def test_the_closing_line_names_the_last_run_and_its_status(tmp_path):
+    make_run(tmp_path, status="paused")
+    s = make_session(tmp_path)
+    s.set_repo("demo")
+    farewell: list[str] = []
+    drive(s, "/exit\r", farewell=farewell)
+    assert farewell == [f"orch closed - 1 command - last run {RUN_ID} paused\n"]

@@ -159,7 +159,7 @@ The reviewer and the repair agent are told the copied files were added on purpos
 
 Typing `orch` in a terminal opens a shell that stays open, like `claude` or `agy`. It is inline: no full-screen app, and everything stays in your scrollback. `orch shell` opens it explicitly. When stdin or stdout is not a terminal, or `ORCH_NO_SHELL=1` is set, `orch` prints the home screen and exits as before; the one-shot commands are unchanged.
 
-**What you see.** A framed welcome card is printed once (wordmark, repo, sandbox, tokens in the last 5h, the five demons, `/help for commands`). At the bottom is a bordered input box (`› `) with a one-line status row under it: a hint while idle, then repo, current run and its status, 5h tokens and cooldowns on the right (`sandbox OFF` in the warning colour for a repo that has it). Narrow terminals drop cooldowns, then 5h, then the hint, then the run; the repo always stays. When you press Enter the box disappears and your line is echoed as `› text`, with the output below it. While a run is active the left of the status row will show the working demon with a spinner (the slot exists; the run controller fills it).
+**What you see.** The shell first clears the visible screen (not the scrollback; turn it off with `ui: { clear_on_start: false }`), so the card starts at the top. On exit it prints one dim line instead, `orch closed · 3 commands · last run <id> <status>`. A framed welcome card is printed once (wordmark, repo, sandbox, tokens in the last 5h, the five demons, `/help for commands`). At the bottom is a bordered input box (`› `) with a one-line status row under it: a hint while idle, then repo, current run and its status, 5h tokens and cooldowns on the right (`sandbox OFF` in the warning colour for a repo that has it). Narrow terminals drop cooldowns, then 5h, then the hint, then the run; the repo always stays. When you press Enter the box disappears and your line is echoed as `› text`, with the output below it. While a run is active the left of the status row will show the working demon with a spinner (the slot exists; the run controller fills it).
 
 **Slash menu.** Typing `/` opens a menu under the box with each command and a one-line description (no descriptions under 60 columns). Commands that only read come first, then the ones that spend quota or remove something, so `/st` highlights `/status`, not `/stop`. Up and down move the highlight (the text you typed is not changed), Esc closes it, and the next character reopens it.
 
@@ -232,7 +232,7 @@ max_repair_rounds: 3
 allow_agy_reviewer: false               # agy only reviews when true (its read-only mode is only partly verified)
 post_checks:                            # optional: file patterns that stop a step for approval (defaults shown in "Safety model")
   protected_words: [secret, credential, token, password, auth, payment]
-ui: { theme: dark }                     # dark | light (optional)
+ui: { theme: dark, clear_on_start: true }  # theme: dark | light (optional); clear_on_start: the shell clears the visible screen when it opens (default true)
 sandbox: { image: "orch-sbx:py312", memory: 4g, cpus: 4 }   # optional; these are the defaults (see "Security model and limits")
 repos:                                  # the ONLY source of test commands
   orch:     { path: ".", test_command: "uv run pytest -q", retest_command: "uv run pytest -q --lf" }

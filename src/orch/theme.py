@@ -143,6 +143,11 @@ class Theme:
     def box(self) -> tuple[str, str, str, str, str, str]:
         return BOXES[self.box_name()]
 
+    @property
+    def dot(self) -> str:
+        """The separator inside a line of text: a middle dot, or `-` in ASCII mode (U+00B7 is not ASCII)."""
+        return "-" if self.ascii else "·"
+
     def prompt_mark(self) -> str:
         return PROMPT_MARK[1] if self.ascii else PROMPT_MARK[0]
 
