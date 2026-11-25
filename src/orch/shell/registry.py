@@ -124,6 +124,8 @@ COMMANDS: list[Spec] = [
     Spec("theme", "dark or light", "/theme [dark|light]", "session", positionals=(Arg(ArgKind.THEME, "theme", choices=("dark", "light")),)),
     Spec("ascii", "ASCII glyphs on or off", "/ascii [on|off]", "session", positionals=(Arg(ArgKind.ONOFF, "on|off", choices=("on", "off")),)),
     Spec("clear", "clear the screen", "/clear", "session"),
+    Spec("forget", "delete the saved session transcripts", "/forget", "session",
+         confirm="Delete every saved session transcript? `orch -c` will have nothing to show again."),
     Spec("help", "this list, or one command", "/help [command]", "session", positionals=(Arg(ArgKind.COMMAND, "command"),)),
     Spec("exit", "leave the shell (also Ctrl-D)", "/exit", "session", aliases=("quit",)),
 ]

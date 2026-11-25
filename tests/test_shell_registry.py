@@ -7,7 +7,7 @@ from orch import cli
 from orch.shell.registry import COMMANDS, REGISTRY
 
 CLICK = get_command(cli.app)
-NO_TWIN = {"stop", "use", "repo", "model", "theme", "ascii", "clear", "help", "exit"}  # shell-only commands
+NO_TWIN = {"stop", "use", "repo", "model", "theme", "ascii", "clear", "forget", "help", "exit"}  # shell-only commands
 
 
 def options(cmd) -> set[str]:
