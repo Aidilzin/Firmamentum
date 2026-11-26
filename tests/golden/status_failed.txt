@@ -1,8 +1,8 @@
 exit: 0
 --- output ---
-[x]  step 1 of 1 - failed - Do s1
+[x]  step 1 of 1 | failed | Do s1
 sandbox: docker
-# Maxwell   built 1 step                sonnet - 0
+# Maxwell   built 1 step                sonnet | 0
 
 Run: <RUN>  status: failed  time: <T>
 Branch: orch/<RUN>  Worktree: <TMP>/orch-wt/demo/<RUN>

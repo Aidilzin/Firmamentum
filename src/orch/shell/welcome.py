@@ -70,7 +70,7 @@ def welcome_card(data: WelcomeData, theme: Theme, columns: int = 100):
 
     mark = Text()
     mark.append(theme.demon_glyph("planner") + " ", style=theme.demon_style("planner", bold=True))
-    mark.append(WORDMARK.format(dot=theme.dot), style=theme.demon_style("planner", bold=True))
+    mark.append(WORDMARK.format(dot=theme.title_dot), style=theme.demon_style("planner", bold=True))
     lines += [mark, Text("")]
     if data.config_error:
         row("config", data.config_error.splitlines()[0] if data.config_error else "", theme.style("error"))

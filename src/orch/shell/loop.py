@@ -18,6 +18,7 @@ from . import resume as resume_mod
 from .parse import parse_line
 from .registry import REGISTRY
 from .state import ShellSession
+from .toolbar import short_run_id
 from .types import Confirm
 from .welcome import welcome_card, welcome_data
 
@@ -80,12 +81,12 @@ def _show_resumed(shell: ShellSession, console: ShellConsole, resume: resume_mod
 
 
 def farewell_text(shell: ShellSession, commands: int) -> str:
-    """`orch closed · 3 commands · last run <id> <status>`; the run part only when the shell knows a run."""
+    """`orch closed · 3 commands · last run <short id> <status>`; the run part only when the shell knows a run."""
     dot = shell.session.theme.dot
     text = f"orch closed {dot} {commands} command{'' if commands == 1 else 's'}"
     if shell.run_id:
         shell.invalidate()
-        text += f" {dot} last run {shell.run_id}"
+        text += f" {dot} last run {short_run_id(shell.run_id)}"  # the short id of the status bar
         if shell.glance().run_status:
             text += f" {shell.glance().run_status}"
     return text
