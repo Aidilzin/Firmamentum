@@ -105,14 +105,14 @@ def test_the_screen_is_cleared_once_before_the_card_unless_configured_off(tmp_pa
 def test_the_shell_ends_with_one_quiet_line_that_counts_commands(tmp_path):
     farewell: list[str] = []
     said = drive(make_session(tmp_path), "/help\r\r/version\r/exit\r", farewell=farewell)
-    assert farewell == ["orch closed - 3 commands\n"]  # ascii here: `-` instead of the middle dot; the empty line is not counted
+    assert farewell == ["orch closed | 3 commands\n"]  # ascii here: `|` instead of the middle dot; the empty line is not counted
     assert said and all("orch closed" not in chunk for chunk in said)
     one: list[str] = []
     drive(make_session(tmp_path), "\x04", farewell=one)  # Ctrl-D: no commands
-    assert one == ["orch closed - 0 commands\n"]
+    assert one == ["orch closed | 0 commands\n"]
     one.clear()
     drive(make_session(tmp_path), "/exit\r", farewell=one)
-    assert one == ["orch closed - 1 command\n"]
+    assert one == ["orch closed | 1 command\n"]
 
 
 def test_the_closing_line_names_the_last_run_and_its_status(tmp_path):
@@ -121,4 +121,4 @@ def test_the_closing_line_names_the_last_run_and_its_status(tmp_path):
     s.set_repo("demo")
     farewell: list[str] = []
     drive(s, "/exit\r", farewell=farewell)
-    assert farewell == [f"orch closed - 1 command - last run {RUN_ID} paused\n"]
+    assert farewell == ["orch closed | 1 command | last run 20261121T1556 paused\n"]  # the short id, as in the status bar

@@ -3,9 +3,9 @@ exit: 0
 [s1] Do s1: continuing at tests
 [s1] done <SHA>
 
-*  step 1 of 1 - done - Do s1
+*  step 1 of 1 | done | Do s1
 sandbox: docker
-# Maxwell   built 1 step                sonnet - 100
+# Maxwell   built 1 step                sonnet | 100
 
 Run: <RUN>  status: done  time: <T>
 Branch: orch/<RUN>  Worktree: <TMP>/orch-wt/demo/<RUN>

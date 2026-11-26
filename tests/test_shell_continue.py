@@ -115,14 +115,14 @@ def test_the_current_run_comes_back(tmp_path):
     make_run(tmp_path, run_id=RUN_ID)  # the newest by name
     earlier(tmp_path, "demo", [("echo", "/use x")], run="20261101T000000Z-old")
     _, farewell = go(session_in(tmp_path, "proj"))
-    assert "last run 20261101T000000Z-old" in farewell[0]  # not the newest run: the one the session had made current
+    assert "last run 20261101T0000" in farewell[0]  # not the newest run: the one the session had made current
 
 
 def test_a_run_that_is_gone_falls_back_to_the_newest_with_a_notice(tmp_path):
     make_run(tmp_path, run_id=RUN_ID)
     earlier(tmp_path, "demo", [("echo", "/use x")], run="20260101T000000Z-deleted")
     said, farewell = go(session_in(tmp_path, "proj"))
-    assert "Run 20260101T000000Z-deleted no longer exists" in said and RUN_ID in farewell[0]
+    assert "Run 20260101T000000Z-deleted no longer exists" in said and "20261121T1556" in farewell[0] and RUN_ID not in farewell[0]
 
 
 # ---- what is carried forward ----

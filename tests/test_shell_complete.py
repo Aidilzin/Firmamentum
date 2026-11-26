@@ -116,7 +116,7 @@ def test_only_the_steps_that_wait_for_that_command(r):
     assert texts(r, "/approve ") == ["s1"] and texts(r, "/reject ") == ["s1"]
     assert texts(r, "/answer ") == ["s3"]
     assert texts(r, "/diff --step ") == ["s1", "s2", "s3"]
-    assert metas(r, "/approve ")["s1"] == "awaiting_approval - Touch config"
+    assert metas(r, "/approve ")["s1"] == "awaiting_approval | Touch config"
     assert texts(r, "/diff --step s") == ["s1", "s2", "s3"] and texts(r, "/diff --step s2") == ["s2"]
 
 

@@ -14,7 +14,7 @@ from .runs import RunInfo, list_runs
 from .theme import Theme, demon_label
 from .view import fmt_tokens, short_model
 
-WORDMARK = "orch {dot} Firmamentum v2"  # `{dot}` is theme.dot: a middle dot, or `-` in ASCII
+WORDMARK = "orch {dot} Firmamentum v2"  # `{dot}` is theme.title_dot: a middle dot, or `-` in ASCII
 
 
 @dataclass
@@ -70,15 +70,15 @@ def render_home(d: HomeData, theme: Theme) -> list[Text]:
 
     mark = Text()
     mark.append(theme.demon_glyph("planner") + " ", style=theme.demon_style("planner", bold=True))
-    mark.append(WORDMARK.format(dot=theme.dot), style=theme.demon_style("planner", bold=True))
+    mark.append(WORDMARK.format(dot=theme.title_dot), style=theme.demon_style("planner", bold=True))
     out += [mark, Text("")]
     if d.config_error:
         row("config", d.config_error[:100], theme.style("error"))
     else:
         row("repos", ", ".join(d.repos) or "(none configured)")
-    for role, label in d.models.items():
+    for i, (role, label) in enumerate(d.models.items()):
         t = Text()
-        t.append(f"{'':<10}", style=dim)
+        t.append(f"{'demons' if i == 0 else '':<10}", style=dim)  # the first row names the group
         t.append(theme.demon_glyph(role) + " ", style=theme.demon_style(role, bold=True))
         t.append(f"{demon_label(role):<10}", style=theme.demon_style(role, bold=True))
         t.append(f"{short_model(label)} ", style=text)

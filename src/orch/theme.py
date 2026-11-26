@@ -145,7 +145,13 @@ class Theme:
 
     @property
     def dot(self) -> str:
-        """The separator inside a line of text: a middle dot, or `-` in ASCII mode (U+00B7 is not ASCII)."""
+        """The separator inside a line of text: a middle dot, or `|` in ASCII mode (U+00B7 is not ASCII, and `-` would read as a
+        range in `5h 0 - 24h 0`)."""
+        return "|" if self.ascii else "·"
+
+    @property
+    def title_dot(self) -> str:
+        """The dot inside a title (the wordmark), where `-` reads fine: a middle dot, or `-` in ASCII mode."""
         return "-" if self.ascii else "·"
 
     def prompt_mark(self) -> str:
