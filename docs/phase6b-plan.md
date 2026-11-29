@@ -84,6 +84,20 @@ below differ, this section wins.
 - Rich joins several `Text` objects on one line, so the console prints one item per call.
 - A suite-wide "real adapters raise" fixture would break `test_cancel.py`; it lives in `tests/shell_helpers.py` for the shell files.
 
+## Changes for the run controller and the cheap input features
+
+Written 29 Nov, from the plan for the rest of 6b (and `docs/PLAN.md`, "Decisions (22 Nov 2026): TUI feature triage"). Where this
+section and the ones below differ, this section wins.
+
+- **Part A (input features, no controller):** a transcript of rendered `Block`s (`shell/blocks.py`), multi-line input (Ctrl+J), Ctrl+R
+  search, Ctrl+G (`$VISUAL`/`$EDITOR`, with a guard for editors that return at once), `?` cheat sheet, `mono` and `high-contrast`
+  themes with a 4.5:1 contrast test, `ui.reduced_motion`, the terminal tab title.
+- **Part B (controller):** one daemon worker thread per job; it only fills an `EventBuffer`; the main thread drains it and prints
+  through `in_terminal` on the app's own loop. Esc on an empty prompt and `/stop` call `Executor.cancel()`. Ctrl-C keeps the
+  three-press rule during a run (the third kills every live child tree) and clears the line when idle. Lines typed during a run
+  are queued; run-state commands are refused. Free text asks `[r]un [p]lan [N]o`, after `check_run_request`.
+- **Atomic run state:** `save_outcome` and the `request.md` rewrite move onto the same temp-and-replace write as `write_meta`.
+
 ## Architecture
 
 The shell is a thin layer on top of what exists. Quick commands reuse the Typer app as it is. Only long runs get new code, a run controller with one worker thread.
