@@ -65,7 +65,7 @@ def _help(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Con
         console.lines(lines)
         return True
     width = max(len(s.name) for s in COMMANDS) + 2
-    console.lines([f"/{s.name:<{width}}{s.summary}" for s in COMMANDS] + ["", "/help <command> shows the usage. Ctrl-C clears the line; Ctrl-D leaves."])
+    console.lines([f"/{s.name:<{width}}{s.summary}" for s in COMMANDS] + ["", "/help <command> shows the usage. ? on an empty line lists the keys. Ctrl-C clears the line; Ctrl-D leaves."])
     return True
 
 

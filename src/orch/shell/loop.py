@@ -11,6 +11,7 @@ from prompt_toolkit.patch_stdout import patch_stdout
 from .. import termbg
 from ..session import Session
 from .complete import OrchCompleter
+from .cheatsheet import cheat_sheet
 from .console import ShellConsole
 from .dispatch import dispatch
 from .inputbox import InputBox
@@ -118,6 +119,7 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             _show_resumed(shell, console, resume)
         box = InputBox(shell, CappedFileHistory(shell.history_path), OrchCompleter(shell))
         box.notify = lambda text: console.line(text, "warning")
+        box.show_sheet = lambda: console.print(cheat_sheet(session.theme))
 
         def confirm(question: str) -> bool:
             try:

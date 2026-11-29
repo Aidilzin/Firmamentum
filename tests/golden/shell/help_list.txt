@@ -28,4 +28,4 @@
 /help       this list, or one command
 /exit       leave the shell (also Ctrl-D)
 
-/help <command> shows the usage. Ctrl-C clears the line; Ctrl-D leaves.
+/help <command> shows the usage. ? on an empty line lists the keys. Ctrl-C clears the line; Ctrl-D leaves.

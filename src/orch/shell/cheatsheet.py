@@ -1,0 +1,33 @@
+"""The key cheat sheet that `?` prints on an empty prompt. A pure function of the theme, so the text is tested without a terminal."""
+
+from __future__ import annotations
+
+from rich.table import Table
+from rich.text import Text
+
+from ..theme import Theme
+
+KEYS: list[tuple[str, str]] = [
+    ("Enter", "run the line"),
+    ("Ctrl+J", "add a line (a paste keeps its lines too)"),
+    ("/", "list the commands; Tab completes, Up and Down move"),
+    ("Up / Down", "earlier and later lines of the history"),
+    ("Right", "accept the grey suggestion from the history"),
+    ("Ctrl+R", "search the history; Enter accepts, Ctrl+G cancels"),
+    ("Ctrl+G", "edit the line in your editor ($VISUAL or $EDITOR)"),
+    ("Esc", "close the menu"),
+    ("Ctrl-C", "clear the line"),
+    ("Ctrl-D", "leave, on an empty line"),
+    ("?", "this list, on an empty line"),
+]
+
+
+def cheat_sheet(theme: Theme, extra: list[tuple[str, str]] | None = None) -> Table:
+    """Two columns, key and what it does; rich wraps the second one at the console width."""
+    grid = Table.grid(padding=(0, 2))
+    grid.add_column(no_wrap=True)
+    grid.add_column()
+    key, dim = theme.style("laplace", bold=True), theme.style("text")
+    for k, what in [*KEYS, *(extra or [])]:
+        grid.add_row(Text(k, style=key), Text(what, style=dim))
+    return grid
