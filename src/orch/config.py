@@ -112,7 +112,7 @@ class RepoConfig(BaseModel):
 
 class UiConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    theme: Literal["dark", "light"] | None = None  # unset: the shell asks the terminal for its background, else dark
+    theme: Literal["dark", "light", "mono", "high-contrast"] | None = None  # unset: the shell asks the terminal for its background, else dark
     keep_transcript: bool = True  # the shell keeps what it printed (secrets and diffs left out) so `orch --continue` can show it again
     clear_on_start: bool = True  # the shell clears the visible screen (not the scrollback) before its welcome card
 

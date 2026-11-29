@@ -11,7 +11,8 @@ import sys
 from dataclasses import dataclass
 from typing import Mapping
 
-THEME_NAMES = ("dark", "light")
+THEME_NAMES = ("dark", "light", "mono", "high-contrast")
+BACKGROUNDS = ("dark", "light")  # what a terminal can report; `mono` and `high-contrast` have a variant for each
 
 
 @dataclass(frozen=True)
@@ -37,7 +38,48 @@ LIGHT = Palette(
     laplace="#2E5EAA", brillouin="#0E7C86", maxwell="#B85C00", loschmidt="#7A4FC2", descartes="#B4235A",
     success="#3F7D20", warning="#9A6B00", error="#C62828", text="#1F2340", dim="#5E6385", line="#C9CCE0",
 )  # fmt: skip
+# mono: no hue, so nothing depends on telling colours apart (the glyphs carry the meaning); body text is at least 7:1.
+MONO_DARK = Palette(
+    laplace="#F0F0F0", brillouin="#D0D0D0", maxwell="#E8E8E8", loschmidt="#C8C8C8", descartes="#DADADA",
+    success="#FFFFFF", warning="#FFFFFF", error="#FFFFFF", text="#E0E0E0", dim="#A8A8A8", line="#808080",
+)  # fmt: skip
+MONO_LIGHT = Palette(
+    laplace="#101010", brillouin="#303030", maxwell="#202020", loschmidt="#383838", descartes="#282828",
+    success="#000000", warning="#000000", error="#000000", text="#202020", dim="#505050", line="#808080",
+)  # fmt: skip
+# high-contrast: saturated colours that keep at least 7:1 on pure black or white as well as on the usual terminal backgrounds.
+HC_DARK = Palette(
+    laplace="#9DBBFF", brillouin="#6FE9FF", maxwell="#FFB070", loschmidt="#D2B4FF", descartes="#FF9CBC",
+    success="#7CFF7C", warning="#FFE55C", error="#FF8080", text="#FFFFFF", dim="#C8C8C8", line="#8A8A8A",
+)  # fmt: skip
+HC_LIGHT = Palette(
+    laplace="#0A3C9C", brillouin="#00575F", maxwell="#8A3A00", loschmidt="#5A2A9A", descartes="#8A0F3F",
+    success="#1A5C00", warning="#6B4A00", error="#9B0000", text="#000000", dim="#3A3A3A", line="#6A6A6A",
+)  # fmt: skip
 PALETTES: dict[str, Palette] = {"dark": DARK, "light": LIGHT}
+VARIANTS: dict[str, dict[str, Palette]] = {
+    "dark": {"dark": DARK, "light": DARK},
+    "light": {"dark": LIGHT, "light": LIGHT},
+    "mono": {"dark": MONO_DARK, "light": MONO_LIGHT},
+    "high-contrast": {"dark": HC_DARK, "light": HC_LIGHT},
+}  # the palette for a theme name and the terminal's background (dark when it is not known)
+
+# the backgrounds a palette is checked against: pure black or white, and the usual dark and light terminal defaults
+REFERENCE_BACKGROUNDS = {"dark": ("#000000", "#1A1B26"), "light": ("#FFFFFF", "#F5F5F5")}
+BODY_CONTRAST = 4.5  # WCAG AA for normal text
+
+
+def _luminance(hex_color: str) -> float:
+    h = hex_color.lstrip("#")
+    rgb = [int(h[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def contrast_ratio(fg: str, bg: str) -> float:
+    """The WCAG contrast ratio of two `#RRGGBB` colours, from 1 (same) to 21 (black on white)."""
+    a, b = sorted((_luminance(fg), _luminance(bg)), reverse=True)
+    return (a + 0.05) / (b + 0.05)
 
 
 @dataclass(frozen=True)
@@ -110,11 +152,12 @@ def can_encode(stream=None) -> bool:
 class Theme:
     """A resolved theme: palette plus the colour and ASCII switches."""
 
-    def __init__(self, name: str = "dark", color: bool = True, ascii_: bool = False, rounded: bool = True):
-        if name not in PALETTES:
+    def __init__(self, name: str = "dark", color: bool = True, ascii_: bool = False, rounded: bool = True, background: str | None = None):
+        if name not in VARIANTS:
             raise ValueError(f"unknown theme {name!r}; valid: {', '.join(THEME_NAMES)}")
         self.name, self.color, self.ascii, self.rounded = name, color, ascii_, rounded
-        self.palette = PALETTES[name]
+        self.background = background if background in BACKGROUNDS else "dark"  # only mono and high-contrast look at it
+        self.palette = VARIANTS[name][self.background]
 
     def hex(self, attr: str) -> str:
         return getattr(self.palette, attr)
@@ -200,7 +243,7 @@ def resolve_theme(
     env = os.environ if env is None else env
     name = cli_theme or env.get("ORCH_THEME") or cfg_theme or detected or "dark"
     name = name.strip().lower()
-    if name not in PALETTES:
+    if name not in VARIANTS:
         raise ValueError(f"unknown theme {name!r}; valid: {', '.join(THEME_NAMES)}")
     color = not env.get("NO_COLOR")  # https://no-color.org: any non-empty value
-    return Theme(name, color=color, ascii_=cli_ascii or not can_encode(stream), rounded=console_has_rounded_corners(env, platform))
+    return Theme(name, color=color, ascii_=cli_ascii or not can_encode(stream), rounded=console_has_rounded_corners(env, platform), background=detected)
