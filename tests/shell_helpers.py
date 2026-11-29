@@ -142,7 +142,7 @@ def screen_lines(screen, columns: int) -> list[str]:
     return ["".join(screen.data_buffer[y][x].char for x in range(columns)).rstrip() for y in range(rows)]
 
 
-def type_into_box(session: Session, typed: str, final: str = "\r", size: tuple[int, int] = (24, 80), setup=None, wait: float = 0.4):
+def type_into_box(session: Session, typed: str, final: str = "\r", size: tuple[int, int] = (24, 80), setup=None, wait: float = 0.4, plain: bool = False):
     """Open one input box on a pipe, type `typed`, wait until it has drawn, copy its screen, then send `final`.
     Returns (what read() returned or the exception it raised, the screen's lines, the raw output text)."""
     import io
@@ -176,7 +176,7 @@ def type_into_box(session: Session, typed: str, final: str = "\r", size: tuple[i
         t = threading.Thread(target=feed, daemon=True)
         t.start()
         try:
-            result = box.read()
+            result = box.read(plain=True) if plain else box.read()
         except BaseException as e:  # KeyboardInterrupt and EOFError are results here
             result = e
         t.join(timeout=5)

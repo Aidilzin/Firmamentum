@@ -70,3 +70,54 @@ def test_confirm_no_and_default_leave_the_quota_unspent(tmp_path):
     assert any("[y/N] n" in chunk for chunk in said)
     said = drive(make_session(tmp_path), "/doctor --live\r\r/exit\r")
     assert any("[y/N]" in chunk for chunk in said)
+
+
+# ---- Ctrl+R history search and the ghost text ----
+
+CTRL_R, CTRL_G = "\x12", "\x07"
+
+
+def _with_history(*lines):
+    def setup(box, shell):
+        for line in lines:
+            box.history.append_string(line)
+
+    return setup
+
+
+def test_ctrl_r_replaces_the_status_row_and_enter_puts_the_match_in_the_box(tmp_path):
+    from shell_helpers import make_session, type_into_box
+
+    result, screen, _ = type_into_box(make_session(tmp_path), CTRL_R + "sta", final="\r\r", setup=_with_history("/usage", "/status", "/runs"))
+    text = "\n".join(screen)
+    assert "i-search" in text.lower() and "/ commands" not in text  # the search row took the status row's place
+    assert result == "/status"  # the first Enter accepted the search, the second submitted the match
+    from shell_golden import check
+
+    check("search_row", "\n".join(line for line in screen if line.strip()) + "\n", tmp_path)
+
+
+def test_ctrl_g_leaves_the_search_and_keeps_the_line_and_esc_keeps_the_match(tmp_path):
+    from shell_helpers import make_session, type_into_box
+
+    result, _, _ = type_into_box(make_session(tmp_path), "x" + CTRL_R + "sta" + CTRL_G, setup=_with_history("/status"))
+    assert result == "x"
+    result, _, _ = type_into_box(make_session(tmp_path), "x" + CTRL_R + "sta" + "", setup=_with_history("/status"))
+    assert result == "/status"
+
+
+def test_the_newest_match_comes_first(tmp_path):
+    from shell_helpers import make_session, type_into_box
+
+    result, _, _ = type_into_box(make_session(tmp_path), CTRL_R + "st", final="\r\r", setup=_with_history("/status old", "/runs", "/status new"))
+    assert result == "/status new"
+
+
+def test_ghost_text_shows_the_rest_of_a_history_line_but_not_in_a_question_box_or_a_search(tmp_path):
+    from shell_helpers import make_session, type_into_box
+
+    session = make_session(tmp_path)
+    _, screen, _ = type_into_box(session, "/sta", setup=_with_history("/status now"))
+    assert "/status now" in "\n".join(screen)  # typed "/sta" plus the grey "tus now"
+    _, screen, _ = type_into_box(session, "/sta", setup=_with_history("/status now"), plain=True)
+    assert "tus now" not in "\n".join(screen)

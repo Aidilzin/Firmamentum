@@ -17,12 +17,13 @@ from prompt_toolkit.application.current import get_app
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.completion import Completer, Completion
-from prompt_toolkit.filters import Condition
+from prompt_toolkit.filters import Condition, is_searching
 from prompt_toolkit.history import History, InMemoryHistory
 from prompt_toolkit.key_binding import KeyBindings, merge_key_bindings
 from prompt_toolkit.key_binding.bindings.auto_suggest import load_auto_suggest_bindings
 from prompt_toolkit.layout import ConditionalContainer, Dimension, HSplit, Layout, Window
 from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl
+from prompt_toolkit.widgets import SearchToolbar
 from prompt_toolkit.layout.processors import AppendAutoSuggestion, BeforeInput, Processor, Transformation, TransformationInput
 from prompt_toolkit.styles import DynamicStyle, Style
 
@@ -64,7 +65,11 @@ class InputBox:
 
     # ---- what a line is made of ----
     def _style(self) -> Style:
-        return Style.from_dict({"auto-suggestion": pt_style(self.theme, "dim") or "italic"})
+        return Style.from_dict({
+            "auto-suggestion": pt_style(self.theme, "dim") or "italic",
+            "search-toolbar": pt_style(self.theme, "dim"),
+            "search-toolbar.text": pt_style(self.theme, "text"),
+        })  # fmt: skip
 
     def _prompt(self, mark: str | None) -> list[tuple[str, str]]:
         t = self.theme
@@ -160,8 +165,10 @@ class InputBox:
             multiline=not plain,  # Enter submits (below); Ctrl+J adds a line
             accept_handler=accept,
         )
+        search = SearchToolbar(ignore_case=True)  # Ctrl+R: replaces the status row while it is open
         control = BufferControl(
             buffer,
+            search_buffer_control=None if plain else search.control,
             input_processors=[
                 BeforeInput(lambda: self._prompt(mark)),
                 AppendAutoSuggestion(),
@@ -175,18 +182,19 @@ class InputBox:
 
         window = Window(control, wrap_lines=True, dont_extend_height=True, get_line_prefix=line_prefix)
         reserve = 1 if plain else MENU_ROWS  # rows kept under the box so the menu can open without the terminal scrolling
-        menu_open = Condition(lambda: bool(self._sync(buffer)))
+        menu_open = Condition(lambda: not is_searching() and bool(self._sync(buffer)))
         status = Window(FormattedTextControl(self._status), height=Dimension(min=reserve), dont_extend_height=True)
         menu = Window(FormattedTextControl(lambda: self._menu(buffer)), height=Dimension(min=reserve), dont_extend_height=True)
         root = HSplit([
             round_frame(window, lambda: self.theme, lambda: title),
             ConditionalContainer(menu, filter=menu_open),
-            ConditionalContainer(status, filter=~menu_open),
+            ConditionalContainer(status, filter=~menu_open & ~is_searching),
+            search,
         ])  # fmt: skip
 
         kb = KeyBindings()
 
-        @kb.add("enter")
+        @kb.add("enter", filter=~is_searching)  # in a search Enter accepts it: the match stays in the box, a second Enter submits
         def _(event) -> None:
             self._enter(buffer)
 
