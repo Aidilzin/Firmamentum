@@ -1,0 +1,2 @@
+The editor returned at once, so nothing was read. Set an 
+editor that waits, e.g. $env:EDITOR = "code --wait".

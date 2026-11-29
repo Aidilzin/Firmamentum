@@ -13,6 +13,7 @@ import time
 from typing import Callable
 
 from prompt_toolkit.application import Application
+from prompt_toolkit.application import run_in_terminal
 from prompt_toolkit.application.current import get_app
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.buffer import Buffer
@@ -28,6 +29,7 @@ from prompt_toolkit.layout.processors import AppendAutoSuggestion, BeforeInput, 
 from prompt_toolkit.styles import DynamicStyle, Style
 
 from ..theme import Theme
+from . import editor
 from .frame import round_frame
 from .menu import MENU_ROWS, as_fragments, menu_rows, order_names
 from .registry import REGISTRY
@@ -58,6 +60,9 @@ class InputBox:
         self._cs = None  # the CompleteState the menu was last synced to
         self._items: list[Completion] = []  # what the menu lists, in menu order
         self._selected: int | None = None  # the highlighted row; the typed text is never changed by moving it
+        self.run_editor: editor.RunEditor = editor.default_run_editor  # Ctrl+G; a test replaces it
+        self.notices: list[str] = []  # what the box could not say itself; the loop points `notify` at the console
+        self.notify: Callable[[str], None] = self.notices.append
 
     @property
     def theme(self) -> Theme:
@@ -147,6 +152,19 @@ class InputBox:
         else:
             buffer.start_completion(select_first=False)
 
+    def _edit_externally(self, buffer: Buffer) -> None:
+        """Ctrl+G: hand the text to the editor with the terminal given back to it, then put the result in the box."""
+
+        def work() -> None:
+            res = editor.edit_text(buffer.text, self.shell.session.env, self.run_editor)
+            if res.text is not None:
+                buffer.text = res.text
+                buffer.cursor_position = len(res.text)
+            if res.warning:
+                self.notify(res.warning)
+
+        run_in_terminal(work)
+
     # ---- the one entry point ----
     def read(self, mark: str | None = None, *, title: str = "", plain: bool = False) -> str:
         """One line from the box. `mark` replaces the `›` (the continuation line uses `…`). `plain` is for a question: no
@@ -201,6 +219,10 @@ class InputBox:
         @kb.add("c-j", filter=Condition(lambda: not plain))
         def _(event) -> None:
             buffer.insert_text("\n")  # prompt_toolkit's own Ctrl+J would press Enter
+
+        @kb.add("c-g", filter=Condition(lambda: not plain) & ~is_searching)  # in a search Ctrl+G cancels it
+        def _(event) -> None:
+            self._edit_externally(buffer)
 
         @kb.add("tab", filter=Condition(lambda: not plain))
         def _(event) -> None:
