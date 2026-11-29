@@ -117,6 +117,7 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
         if resume is not None:
             _show_resumed(shell, console, resume)
         box = InputBox(shell, CappedFileHistory(shell.history_path), OrchCompleter(shell))
+        box.notify = lambda text: console.line(text, "warning")
 
         def confirm(question: str) -> bool:
             try:
