@@ -69,6 +69,18 @@ class InputBox:
     def theme(self) -> Theme:
         return self.shell.session.theme
 
+    @property
+    def reduced_motion(self) -> bool:
+        cfg = self.shell.session.config_or_none
+        return bool(cfg and cfg.ui.reduced_motion)
+
+    def refresh_seconds(self, active: bool) -> float | None:
+        """How often the box redraws by itself: never when idle, about six times a second while a run works (the spinner), and
+        once a second with `ui.reduced_motion` (the elapsed time still moves, nothing else does)."""
+        if not active:
+            return None
+        return 1.0 if self.reduced_motion else 0.15
+
     # ---- what a line is made of ----
     def _style(self) -> Style:
         return Style.from_dict({
@@ -83,7 +95,7 @@ class InputBox:
 
     def _status(self) -> list[tuple[str, str]]:
         width = get_app().output.get_size().columns
-        return status_row(self.shell.glance(), self.shell.activity, self.theme, width, self.clock())
+        return status_row(self.shell.glance(), self.shell.activity, self.theme, width, self.clock(), self.reduced_motion)
 
     # ---- the slash menu: state ----
     @staticmethod
@@ -261,6 +273,7 @@ class InputBox:
             erase_when_done=True,
         )
         app.ttimeoutlen, app.timeoutlen = self.ttimeoutlen, self.timeoutlen
+        app.refresh_interval = self.refresh_seconds(self.shell.activity is not None)
         apps.append(app)
         self.app = app
         return app.run()

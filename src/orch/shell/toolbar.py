@@ -117,10 +117,11 @@ def _elapsed(seconds: float) -> str:
     return f"{m}:{s:02d}" if m < 60 else f"{m // 60}:{m % 60:02d}:{s:02d}"
 
 
-def _activity_fragments(a: Activity, theme: Theme, now: float) -> Fragments:
+def _activity_fragments(a: Activity, theme: Theme, now: float, reduced_motion: bool = False) -> Fragments:
     dim = pt_style(theme, "dim")
+    mark = theme.sym("star_run") if reduced_motion else theme.spinner(int(now * 6))  # a steady marker, not an animation
     return [
-        (pt_style(theme, DEMONS[a.role].color, True), f"{theme.spinner(int(now * 6))} {demon_label(a.role)}"),
+        (pt_style(theme, DEMONS[a.role].color, True), f"{mark} {demon_label(a.role)}"),
         (pt_style(theme, "text"), f" {a.phase}"),
         (dim, f" {theme.sym('star_pending')} {_elapsed(now - a.started)}"),
     ]
@@ -132,12 +133,12 @@ def _hint(theme: Theme) -> Fragments:
     return [(pt_style(theme, "dim"), f"/ commands{dim}{up} history{dim}Ctrl-D exit")]
 
 
-def status_row(data: ToolbarData, activity: Activity | None, theme: Theme, width: int, now: float) -> Fragments:
+def status_row(data: ToolbarData, activity: Activity | None, theme: Theme, width: int, now: float, reduced_motion: bool = False) -> Fragments:
     """The one line under the input box: the activity slot (or a hint when idle) on the left, the numbers on the right.
     A pure function of its arguments; the spinner frame comes from `now`. Under pressure the right side loses cooldowns,
     then 5h, then the idle hint, then the run; the repo (and `sandbox OFF`) always stay."""
     groups = _groups(data, theme)
-    left: Fragments = _activity_fragments(activity, theme, now) if activity else _hint(theme)
+    left: Fragments = _activity_fragments(activity, theme, now, reduced_motion) if activity else _hint(theme)
     drop = list(DROP_ORDER)
     margin = 2  # the indent, and a gap between the halves
 
