@@ -69,6 +69,12 @@ def clear_visible_screen() -> None:
     output.flush()
 
 
+def _terminal_title(text: str) -> None:
+    output = get_app_session().output
+    output.set_title(text)
+    output.flush()
+
+
 def _write_ansi(s: str) -> None:
     print_formatted_text(ANSI(s), end="")
 
@@ -76,13 +82,15 @@ def _write_ansi(s: str) -> None:
 class ShellConsole:
     def __init__(self, get_theme: Callable[[], Theme], write: Callable[[str], None] | None = None, width: int | None = None,
                  clear: Callable[[], None] | None = None, echo_write: Callable[[str], None] | None = None,
-                 transcript: Callable[[], Transcript | None] | None = None) -> None:  # fmt: skip
+                 transcript: Callable[[], Transcript | None] | None = None, title: Callable[[str], None] | None = None) -> None:  # fmt: skip
         self._get_theme = get_theme
         self._write = write or _write_ansi
         self._write_echo = echo_write or self._write  # a test can tell the echoed input lines from the output
         self._get_transcript = transcript or (lambda: None)  # what `print`, `line` and `echo` also record
         self._width = width
         self._clear = clear or (lambda: (None if write else clear_visible_screen()))  # with a test's `write` there is no screen to clear
+        self._title_write = title or ((lambda text: None) if write else _terminal_title)  # a test's `write` has no terminal to retitle
+        self._title: str | None = None
         self.log = BlockLog()  # everything shown, as blocks (see blocks.py)
         self.defer = False  # True: text is rendered and recorded now but written at `flush()` (the run controller sets it)
         self._pending: list[tuple[Callable[[str], None], str]] = []
@@ -182,6 +190,17 @@ class ShellConsole:
 
     def lines(self, texts: list[str], attr: str | None = None) -> None:
         self.line("\n".join(texts), attr)
+
+    def set_title(self, text: str) -> None:
+        """The terminal tab title; written only when it changed, so redraws cost nothing."""
+        if text != self._title:
+            self._title = text
+            self._title_write(text)
+
+    def clear_title(self) -> None:
+        """Give the tab its own title back (an empty one)."""
+        self._title = ""
+        self._title_write("")
 
     def clear(self) -> None:
         """Clear the screen only: not the history, not the run."""
