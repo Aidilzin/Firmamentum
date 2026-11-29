@@ -140,8 +140,12 @@ class ShellConsole:
         """The line the user typed, kept in scrollback after the input box is erased: a blank line, then a dim mark and the text."""
         theme = self.theme
         t = Text()
+        first, *more = safe(text).split("\n")  # a multi-line input: the later lines get the dim continuation mark
         t.append(theme.prompt_mark() + " ", style=theme.style("dim"))
-        t.append(safe(text), style=theme.style("text"))
+        t.append(first, style=theme.style("text"))
+        for row in more:
+            t.append("\n" + theme.cont_mark() + " ", style=theme.style("dim"))
+            t.append(row, style=theme.style("text"))
         self.log.add("echo", (text,))
         self._show(self._write_echo, self.render(Text(""), t))
         tr = self._get_transcript()

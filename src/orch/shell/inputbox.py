@@ -157,7 +157,7 @@ class InputBox:
             completer=None if plain else self.completer,
             complete_while_typing=not plain,
             auto_suggest=None if plain else AutoSuggestFromHistory(),
-            multiline=False,
+            multiline=not plain,  # Enter submits (below); Ctrl+J adds a line
             accept_handler=accept,
         )
         control = BufferControl(
@@ -168,7 +168,12 @@ class InputBox:
                 _Placeholder(lambda: "" if plain else PLACEHOLDER, lambda: pt_style(self.theme, "dim")),
             ],
         )
-        window = Window(control, wrap_lines=True, dont_extend_height=True)
+        def line_prefix(lineno: int, wrap_count: int):
+            if lineno == 0:
+                return []
+            return [(pt_style(self.theme, "dim"), self.theme.cont_mark() + " " if wrap_count == 0 else "  ")]
+
+        window = Window(control, wrap_lines=True, dont_extend_height=True, get_line_prefix=line_prefix)
         reserve = 1 if plain else MENU_ROWS  # rows kept under the box so the menu can open without the terminal scrolling
         menu_open = Condition(lambda: bool(self._sync(buffer)))
         status = Window(FormattedTextControl(self._status), height=Dimension(min=reserve), dont_extend_height=True)
@@ -184,6 +189,10 @@ class InputBox:
         @kb.add("enter")
         def _(event) -> None:
             self._enter(buffer)
+
+        @kb.add("c-j", filter=Condition(lambda: not plain))
+        def _(event) -> None:
+            buffer.insert_text("\n")  # prompt_toolkit's own Ctrl+J would press Enter
 
         @kb.add("tab", filter=Condition(lambda: not plain))
         def _(event) -> None:
