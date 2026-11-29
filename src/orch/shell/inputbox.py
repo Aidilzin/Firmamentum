@@ -63,6 +63,7 @@ class InputBox:
         self.run_editor: editor.RunEditor = editor.default_run_editor  # Ctrl+G; a test replaces it
         self.notices: list[str] = []  # what the box could not say itself; the loop points `notify` at the console
         self.notify: Callable[[str], None] = self.notices.append
+        self.show_sheet: Callable[[], None] = lambda: None  # `?` on an empty line; the loop points it at the console
 
     @property
     def theme(self) -> Theme:
@@ -223,6 +224,10 @@ class InputBox:
         @kb.add("c-g", filter=Condition(lambda: not plain) & ~is_searching)  # in a search Ctrl+G cancels it
         def _(event) -> None:
             self._edit_externally(buffer)
+
+        @kb.add("?", filter=Condition(lambda: not plain and not buffer.text) & ~menu_open & ~is_searching)
+        def _(event) -> None:
+            run_in_terminal(self.show_sheet)  # printed above the box; the line stays empty
 
         @kb.add("tab", filter=Condition(lambda: not plain))
         def _(event) -> None:
