@@ -1,0 +1,4 @@
+
+> make slugify
+. keep digits
+. and more

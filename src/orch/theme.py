@@ -157,6 +157,10 @@ class Theme:
     def prompt_mark(self) -> str:
         return PROMPT_MARK[1] if self.ascii else PROMPT_MARK[0]
 
+    def cont_mark(self) -> str:
+        """The dim mark in front of the second and later lines of a multi-line input."""
+        return "." if self.ascii else "…"
+
     def spinner(self, i: int) -> str:
         frames = SPINNER_ASCII if self.ascii else SPINNER_FRAMES
         return frames[i % len(frames)]
