@@ -155,7 +155,7 @@ def test_role_keys_then_models(r):
     ("/ask --agent ", ["claude", "agy"]),
     ("/ask --agent a", ["agy"]),
     ("/cooldowns ", ["claude", "agy"]),
-    ("/theme ", ["dark", "light"]),
+    ("/theme ", ["dark", "light", "mono", "high-contrast"]),
     ("/theme L", ["light"]),
     ("/ascii o", ["on", "off"]),
     ("/usage --window ", ["30m", "5h", "24h", "7d"]),

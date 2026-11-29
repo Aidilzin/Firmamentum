@@ -21,7 +21,7 @@
 /use        make a run the current one
 /repo       show or change the repo
 /model      model overrides for later runs
-/theme      dark or light
+/theme      dark, light, mono or high-contrast
 /ascii      ASCII glyphs on or off
 /clear      clear the screen
 /forget     delete the saved session transcripts
