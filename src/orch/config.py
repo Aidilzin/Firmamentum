@@ -115,6 +115,8 @@ class UiConfig(BaseModel):
     theme: Literal["dark", "light", "mono", "high-contrast"] | None = None  # unset: the shell asks the terminal for its background, else dark
     keep_transcript: bool = True  # the shell keeps what it printed (secrets and diffs left out) so `orch --continue` can show it again
     clear_on_start: bool = True  # the shell clears the visible screen (not the scrollback) before its welcome card
+    reduced_motion: bool = False  # no spinner animation in the status row (a steady marker), and a slow redraw while a run works
+    tab_title: bool = True  # the shell sets the terminal tab title to the repo and the run state
 
 
 class PostChecksConfig(BaseModel):
