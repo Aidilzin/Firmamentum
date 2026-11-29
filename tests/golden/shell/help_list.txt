@@ -1,0 +1,31 @@
+/run        plan and execute a task
+/plan       ask the planner for a plan
+/exec       execute a stored plan
+/resume     continue a stopped run
+/approve    approve a step that waits
+/answer     answer a question
+/reject     reject a step and stop the run
+/merge      test and merge the run's branch
+/ask        one call to one agent
+/stop       stop the active run
+/status     the full status of a run
+/runs       runs of the repo, newest first
+/show       a stored plan
+/diff       the diff of a run or one step
+/clean      remove a run's worktree
+/usage      tokens used per agent and model
+/cooldowns  usage-limit cooldowns
+/doctor     check the setup
+/version    orch, claude and agy versions
+/sandbox    the Docker sandbox: check, or test by hand
+/use        make a run the current one
+/repo       show or change the repo
+/model      model overrides for later runs
+/theme      dark or light
+/ascii      ASCII glyphs on or off
+/clear      clear the screen
+/forget     delete the saved session transcripts
+/help       this list, or one command
+/exit       leave the shell (also Ctrl-D)
+
+/help <command> shows the usage. Ctrl-C clears the line; Ctrl-D leaves.

@@ -25,6 +25,7 @@ from rich.table import Table
 from rich.text import Text
 
 from ..theme import Theme, demon_name
+from .blocks import BlockLog
 from .transcript import Transcript
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")  # everything but \n and \t
@@ -82,6 +83,9 @@ class ShellConsole:
         self._get_transcript = transcript or (lambda: None)  # what `print`, `line` and `echo` also record
         self._width = width
         self._clear = clear or (lambda: (None if write else clear_visible_screen()))  # with a test's `write` there is no screen to clear
+        self.log = BlockLog()  # everything shown, as blocks (see blocks.py)
+        self.defer = False  # True: text is rendered and recorded now but written at `flush()` (the run controller sets it)
+        self._pending: list[tuple[Callable[[str], None], str]] = []
 
     @property
     def theme(self) -> Theme:
@@ -106,9 +110,23 @@ class ShellConsole:
             console.print(_Clean(item))
         return buf.getvalue()
 
-    def print(self, *renderables) -> None:
+    def _show(self, write: Callable[[str], None], text: str) -> None:
+        if self.defer:
+            self._pending.append((write, text))
+        else:
+            write(text)
+
+    def flush(self) -> int:
+        """Write what was deferred, in order. Returns how many pieces were written."""
+        pending, self._pending = self._pending, []
+        for write, text in pending:
+            write(text)
+        return len(pending)
+
+    def print(self, *renderables, role: str | None = None) -> None:
+        self.log.add("out", renderables, role=role)
         text = self.render(*renderables)
-        self._write(text)
+        self._show(self._write, text)
         t = self._get_transcript()
         if t is not None:
             t.add("out", text)
@@ -124,7 +142,8 @@ class ShellConsole:
         t = Text()
         t.append(theme.prompt_mark() + " ", style=theme.style("dim"))
         t.append(safe(text), style=theme.style("text"))
-        self._write_echo(self.render(Text(""), t))
+        self.log.add("echo", (text,))
+        self._show(self._write_echo, self.render(Text(""), t))
         tr = self._get_transcript()
         if tr is not None:
             tr.add("echo", text)
@@ -137,7 +156,8 @@ class ShellConsole:
         rows = [Text(safe(heading), style=dim)]
         for kind, text in lines:
             rows.append(Text(f"{theme.prompt_mark()} {safe(text)}" if kind == "echo" else safe(text), style=dim))
-        self._write(self.render(*rows))
+        self.log.add("replay", tuple(rows), recorded=False)
+        self._show(self._write, self.render(*rows))
 
     def demon(self, role: str, text: str) -> None:
         """A line from a demon: its glyph and name in its colour, the text beside them (wrapped text hangs under the text)."""
@@ -149,7 +169,8 @@ class ShellConsole:
         grid.add_column(no_wrap=True)
         grid.add_column()
         grid.add_row(head, Text(safe(text), style=theme.style("text")))
-        self._write(self.render(grid))  # not recorded: it is what an agent said
+        self.log.add("demon", (grid,), recorded=False, role=role)
+        self._show(self._write, self.render(grid))  # not recorded: it is what an agent said
 
     def line(self, text: str, attr: str | None = None, bold: bool = False) -> None:
         """One piece of (possibly multi-line) untrusted text, in a palette colour when `attr` is given."""
