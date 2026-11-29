@@ -19,6 +19,7 @@ from . import resume as resume_mod
 from .parse import parse_line
 from .registry import REGISTRY
 from .state import ShellSession
+from .title import title_state, title_text
 from .toolbar import short_run_id
 from .types import Confirm
 from .welcome import welcome_card, welcome_data
@@ -95,13 +96,14 @@ def farewell_text(shell: ShellSession, commands: int) -> str:
 
 def run_shell(session: Session, *, input=None, output=None, write: Callable[[str], None] | None = None, show_home: bool = True,
               echo_write: Callable[[str], None] | None = None, clear: Callable[[], None] | None = None,
-              detect: Callable[[], str | None] | None = None, continue_session: bool = False) -> int:  # fmt: skip
+              detect: Callable[[], str | None] | None = None, continue_session: bool = False,
+              title_write: Callable[[str], None] | None = None) -> int:  # fmt: skip
     shell = ShellSession(session)
     if detect is None and input is None and output is None and termbg.usable(session.env):
         detect = termbg.detect_background  # the real terminal: ask it (tests inject `input` and never ask)
     if detect is not None:
         session.set_background(detect())  # before the card and the box, so the theme is final from the first line
-    console = ShellConsole(lambda: session.theme, write=write, echo_write=echo_write, clear=clear, transcript=lambda: shell.transcript)
+    console = ShellConsole(lambda: session.theme, write=write, echo_write=echo_write, clear=clear, transcript=lambda: shell.transcript, title=title_write)
     resume = resume_mod.choose(shell) if continue_session else None  # may move the shell to another repo and run
     commands = 0
     # the app session carries the injected input and output to the input box and to patch_stdout alike
@@ -121,6 +123,11 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
         box.notify = lambda text: console.line(text, "warning")
         box.show_sheet = lambda: console.print(cheat_sheet(session.theme))
 
+        def retitle() -> None:
+            cfg = session.config_or_none
+            if cfg is None or cfg.ui.tab_title:
+                console.set_title(title_text(shell.repo_label(), title_state(shell), session.theme))
+
         def confirm(question: str) -> bool:
             try:
                 answer = box.read(plain=True, title=f"{question} [y/N]").strip()
@@ -131,6 +138,7 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             return answer.lower() in ("y", "yes")
 
         while True:
+            retitle()
             try:
                 text = _read(box)
             except KeyboardInterrupt:  # Ctrl-C clears the line
@@ -148,6 +156,9 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             console.flush()
             shell.invalidate()  # a command may have changed the run, the tokens or the cooldowns
             shell.record_run()
+        cfg = session.config_or_none
+        if cfg is None or cfg.ui.tab_title:
+            console.clear_title()
         shell.close_transcript()  # before the closing line, which is not part of the session
         console.line(farewell_text(shell, commands), "dim")  # one quiet line instead of clearing the screen
     return 0
