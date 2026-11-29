@@ -142,6 +142,7 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
                     break
             except KeyboardInterrupt:
                 console.line("interrupted", "warning")
+            console.flush()
             shell.invalidate()  # a command may have changed the run, the tokens or the cooldowns
             shell.record_run()
         shell.close_transcript()  # before the closing line, which is not part of the session

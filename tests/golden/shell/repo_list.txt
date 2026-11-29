@@ -1,0 +1,2 @@
+* demo          <TMP>/proj
+  other         <TMP>/proj2
