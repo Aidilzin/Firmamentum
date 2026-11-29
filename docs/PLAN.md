@@ -163,6 +163,18 @@ Goal: feel as polished as Claude Code or Antigravity CLI, but with its own ident
 
 The terminal keeps its own background; orch never paints one.
 
+**Decisions (22 Nov 2026): TUI feature triage**
+
+A wishlist of chat-agent TUI features (from Gemini) was checked against what orch is: an orchestrator of `claude -p` and `agy` workers, with no context window of its own and no per-token cost.
+
+- **Inline stays the default** through 6b, 6c and 6d. Full-screen comes later as 6e (input box pinned to the bottom, orch's own scrollable transcript). To keep that cheap, the shell keeps its transcript as a list of rendered blocks, not raw prints.
+- **Add in 6b (cheap with prompt_toolkit):** multi-line input (Ctrl+J), Ctrl+R history search, ghost text from history, Ctrl+G opens `$EDITOR`, `?` cheat sheet, terminal tab title, `reduced_motion`, and `mono` and `high-contrast` themes with a contrast test.
+- **Run controller (rest of 6b):** Esc or `/stop` interrupts and keeps finished steps, typing during a run queues the message (Up pulls it back), and the status bar adapts to the window width.
+- **6c:** shimmer spinner in each demon's colour, night-sky verbs, and collapsible per-demon sections (Ctrl+O).
+- **6d:** the plan review panel is the inline approval, plus coloured diffs, `orch init` as the first-run wizard, and a bell or toast when approval is needed.
+- **Changed to fit orch:** usage and cooldown per demon instead of cost and context %; Shift+Tab cycles the review setting; `/rewind` to a run step using worktree commits (after 6d); `@` file completion; paste chips for long tasks.
+- **Skipped:** `!` shell commands and `/statusline` scripts (orch only runs the configured test command); thinking blocks and `/context` (no context window to show); vim mode, key remapping, session switcher, mouse modes and skin hot-swap (parked after 6d); `/btw` (`/ask` covers it).
+
 **Later ideas:** use it on the ISP550 booking system (`php artisan test`), an MCP server so Claude Code or Antigravity can call orch, parallel steps, capture the first real rate-limit message, non-Windows support, auto-clean old worktrees.
 
 ## How it was built
