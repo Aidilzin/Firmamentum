@@ -1,0 +1,1 @@
+/approve waits for nothing: a run is working and its state is still changing. Use it after the run stops (the status row says when), or /stop first.

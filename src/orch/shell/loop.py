@@ -14,7 +14,7 @@ from ..session import Session
 from .complete import OrchCompleter
 from .cheatsheet import cheat_sheet
 from .console import ShellConsole
-from .dispatch import dispatch
+from .dispatch import dispatch, during_run, refusal
 from .inputbox import InputBox, LeaveNow
 from . import resume as resume_mod
 from .parse import parse_line
@@ -160,6 +160,9 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
         box.job_active = lambda: controller.active
         box.on_stop = controller.stop
         box.on_interrupt = controller.press
+        box.pull_back = controller.pop_last
+        box.queue_waits = lambda: bool(controller.queue)
+        box.drain_ready = lambda: bool(controller.queue) and not controller.active and (controller.drain_ready or told_serial != controller.serial)  # the loop runs them, or says they were held
 
         def confirm_leave() -> bool:
             """Leaving while a run works asks first; Yes stops the run (its finished steps are kept) and waits for it to end."""
@@ -187,10 +190,57 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
                          ". /resume continues the run; if a sandbox container is left, `docker ps` shows it.", "warning")  # fmt: skip
 
         exit_code = 0
+        told_serial = -1
+
+        def run_line(text: str) -> bool:
+            """One logical line, as typed or as queued. False means leave the shell."""
+            nonlocal commands, exit_code
+            if text.strip():
+                commands += 1
+            parsed = parse_line(text, REGISTRY)
+            if controller.active:
+                how = during_run(parsed)
+                if how == "queue":
+                    place = controller.enqueue(text)
+                    console.line(f"{shell.session.theme.sym('star_pending')} queued {place}: {text}", "dim")
+                    return True
+                if how == "refuse":
+                    console.line(refusal(parsed.name), "warning")
+                    return True
+            try:
+                if not dispatch(shell, parsed, console, confirm) and confirm_leave():
+                    return False
+            except KeyboardInterrupt:
+                if controller.active and controller.press() >= 3:  # a command was running when Ctrl-C came
+                    leave_now()
+                    exit_code = 130
+                    return False
+                console.line("interrupted", "warning")
+            return True
+
+        def drain_queue() -> bool:
+            """Run the lines typed during a job, in order; stop at the first that starts a job. False means leave the shell."""
+            nonlocal told_serial
+            if controller.queue and not controller.active and controller.stopped_by_you:
+                if told_serial == controller.serial:
+                    return True  # said once for this job; the lines stay queued until you take them back or the next job ends
+                told_serial = controller.serial
+                n = len(controller.queue)
+                console.line(f"{n} queued line{'s' if n != 1 else ''} not run (you stopped the run); {'up' if shell.session.theme.ascii else '↑'} brings {'them' if n != 1 else 'it'} back.", "warning")
+                return True
+            while controller.drain_ready:
+                text = controller.queue.pop(0)
+                console.echo(text)
+                if not run_line(text):
+                    return False
+                console.flush()
+            return True
 
         while True:
             controller.pump()  # a job that worked while a command ran: show it before the next box opens
             console.flush()
+            if not drain_queue():
+                break
             retitle()
             try:
                 text = _read(box)
@@ -205,17 +255,9 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
                     break
                 continue
             if text.strip():
-                commands += 1
                 console.echo(text)
-            try:
-                if not handle_line(shell, text, console, confirm) and confirm_leave():
-                    break
-            except KeyboardInterrupt:
-                if controller.active and controller.press() >= 3:  # a command was running when Ctrl-C came
-                    leave_now()
-                    exit_code = 130
-                    break
-                console.line("interrupted", "warning")
+            if not run_line(text):
+                break
             console.flush()
             shell.invalidate()  # a command may have changed the run, the tokens or the cooldowns
             shell.record_run()

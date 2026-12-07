@@ -22,6 +22,27 @@ from .types import Confirm
 Handler = Callable[[ShellSession, Command, ShellConsole, Confirm], bool]
 
 
+# What happens to a line typed while a job works. `now`: runs at once. `refuse`: it acts on a run's state, so running it later, unseen,
+# would be unsafe. Everything else is queued and runs, with its own question, when the job has ended.
+NOW = frozenset({"status", "stop", "usage", "cooldowns", "help", "theme", "exit"})
+REFUSE = frozenset({"exec", "resume", "approve", "answer", "reject", "merge", "clean", "use", "repo"})
+
+
+def during_run(parsed: Parsed) -> str:
+    """`now`, `refuse` or `queue` for a line typed while a job works."""
+    if isinstance(parsed, (Empty, ParseError)):
+        return "now"
+    if isinstance(parsed, Task):
+        return "queue"
+    if parsed.name in NOW:
+        return "now"
+    return "refuse" if parsed.name in REFUSE else "queue"
+
+
+def refusal(name: str) -> str:
+    return f"/{name} waits for nothing: a run is working and its state is still changing. Use it after the run stops (the status row says when), or /stop first."
+
+
 def dispatch(shell: ShellSession, parsed: Parsed, console: ShellConsole, confirm: Confirm) -> bool:
     """False means leave the shell."""
     if isinstance(parsed, Empty):

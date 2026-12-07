@@ -64,6 +64,9 @@ class InputBox:
         self.job_active: Callable[[], bool] = lambda: False  # a job works: Esc stops it, Ctrl-C counts
         self.on_stop: Callable[[], object] = lambda: None  # Esc on an empty line
         self.on_interrupt: Callable[[], int] = lambda: 0  # Ctrl-C on an empty line; returns how many presses there have been
+        self.pull_back: Callable[[], str | None] = lambda: None  # Up on an empty line: the newest queued line
+        self.queue_waits: Callable[[], bool] = lambda: False  # lines are queued
+        self.drain_ready: Callable[[], bool] = lambda: False  # the job ended and queued lines can run now
         self.pump: Callable[[], object] | None = None  # the run controller's `pump` (set by the loop)
         self.console = None  # the ShellConsole the pump's output goes to
         self.app: Application | None = None  # the application of the line being read (tests look at its screen)
@@ -251,6 +254,13 @@ class InputBox:
         def _(event) -> None:
             run_in_terminal(self.show_sheet)  # printed above the box; the line stays empty
 
+        @kb.add("up", filter=Condition(lambda: not plain and not buffer.text and self.queue_waits()) & ~menu_open & ~is_searching)
+        def _(event) -> None:
+            text = self.pull_back()  # a queued line comes back into the box instead of running
+            if text is not None:
+                buffer.text = text
+                buffer.cursor_position = len(text)
+
         @kb.add("tab", filter=Condition(lambda: not plain))
         def _(event) -> None:
             self._tab(buffer)
@@ -296,11 +306,11 @@ class InputBox:
         app.refresh_interval = self.refresh_seconds(self.shell.activity is not None)
         apps.append(app)
         self.app = app
-        return app.run(pre_run=lambda: app.create_background_task(self._tick(app)))
+        return app.run(pre_run=lambda: app.create_background_task(self._tick(app, buffer)))
 
     TICK_S = 0.1  # how often a running job is pumped while the box is open
 
-    async def _tick(self, app: Application) -> None:
+    async def _tick(self, app: Application, buffer: Buffer) -> None:
         """While the box is open, show what a running job produced: pump it (every write is deferred), then print it above the
         box in one go (`in_terminal` erases the box, the text is written, the box is drawn again under it)."""
         while True:
@@ -318,3 +328,5 @@ class InputBox:
                 async with in_terminal():
                     self.console.flush()
                 app.invalidate()  # idle ticks draw nothing at all: the status row redraws by `refresh_interval` while a job works
+            if not buffer.text and self.drain_ready():
+                app.exit(result="")  # the job ended with lines queued: hand control back to the loop, which runs them

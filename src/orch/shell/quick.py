@@ -76,11 +76,17 @@ def _run_dir(shell: ShellSession, cmd: Command):
 def status(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Confirm) -> bool:
     target = shell.session.repo(_repo_arg(cmd))
     run_dir = _run_dir(shell, cmd)
-    view = build_run_view(load_meta(run_dir))
+    c = shell.controller
+    running_here = c is not None and c.active and run_dir.name == shell.run_id
+    if running_here and c.latest is None:  # planning: there is no state of the run to show yet
+        console.line(f"Run: {run_dir.name}  status: {c.job.label} in progress (nothing is stored yet)")
+        return True
+    meta = c.latest if running_here else load_meta(run_dir)  # a running run is read from the last event, never from disk
+    view = build_run_view(meta)
     if view.steps or view.demons:  # a run that has not started has nothing to draw
         console.print(render_rich(view, console.theme, with_footer=False), "")
     session_repo = shell.session.repo().name
-    console.lines(report.status_lines(run_dir, target.name, next_line=lambda a: slash_line(a, shell.run_id, session_repo)))
+    console.lines(report.status_lines_from_meta(meta, run_dir, target.name, next_line=lambda a: slash_line(a, shell.run_id, session_repo)))
     return True
 
 
