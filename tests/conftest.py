@@ -70,6 +70,8 @@ TIMING_TESTS = {
 
 def _xdist_group(item) -> str:
     """`--dist loadgroup` keeps one file on one worker (what loadfile does), except the timing tests, which share one group."""
+    if item.path.parent.name == "tty":
+        return "tty"  # every real-terminal test runs on one worker
     module = item.path.name
     if getattr(item, "originalname", item.name) in TIMING_TESTS.get(module, ()):
         return "timing"
@@ -78,6 +80,28 @@ def _xdist_group(item) -> str:
 
 def pytest_collection_modifyitems(items):
     for item in items:
+        if item.path.parent.name == "tty":
+            item.add_marker(pytest.mark.tty)
+            item.add_marker(pytest.mark.slow)  # so the quick loop (-m "not slow") skips them
         if _uses_git(item):
             item.add_marker(pytest.mark.slow)
         item.add_marker(pytest.mark.xdist_group(name=_xdist_group(item)))
+
+
+@pytest.fixture
+def tty(tmp_path):
+    """Starts `orch` in a ConPTY (tests/tty/harness.py); skips where pywinpty or pyte is missing. Everything started is killed after."""
+    pytest.importorskip("winpty", reason="the tty tests need pywinpty (Windows only)")
+    pytest.importorskip("pyte")
+    from harness import TtyShell
+
+    made = []
+
+    def start(**kw):
+        shell = TtyShell(tmp_path, **kw)
+        made.append(shell)
+        return shell
+
+    yield start
+    for shell in made:
+        shell.close()

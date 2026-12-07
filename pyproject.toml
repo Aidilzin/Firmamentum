@@ -26,8 +26,13 @@ build-backend = "uv_build"
 dev = [
     "pytest>=9.2.0",
     "pytest-xdist>=3.8.0",
+    "pywinpty>=3.1.2",
+    "pyte>=0.8.2",
 ]
 
 [tool.pytest.ini_options]
 addopts = "--dist loadgroup"  # only used with -n: one file per worker, plus the shared "timing" group (tests/conftest.py)
-markers = ["slow: makes a git repo or runs the executor (deselect with -m 'not slow')"]
+markers = [
+    "slow: makes a git repo or runs the executor (deselect with -m 'not slow')",
+    "tty: runs orch in a real ConPTY (needs pywinpty and pyte; part of the full run, not the quick loop)",
+]

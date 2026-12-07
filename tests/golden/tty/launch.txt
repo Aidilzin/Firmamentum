@@ -1,0 +1,16 @@
+╭──────────────────────────────────────────────────────────────╮
+│ ✦ orch · Firmamentum v2                                      │
+│                                                              │
+│ repo     <REPO>                                              │
+│ sandbox  docker                                              │
+│ 5h       0 tokens                                            │
+│                                                              │
+│ ✦ Laplace  ◎ Brillouin  ◆ Maxwell  ↺ Loschmidt  ✚ Descartes  │
+│                                                              │
+│ /help for commands                                           │
+╰──────────────────────────────────────────────────────────────╯
+╭─────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ › type / for commands                                                                           │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────╯
+  / commands · ↑ history · Ctrl-D exit                 repo demo · run none · 5h 0 · cooldowns none
+--- title: orch · demo
