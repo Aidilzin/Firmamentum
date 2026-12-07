@@ -204,7 +204,6 @@ Ctrl-C, the queue and the pause. The one real `/ask` check (commit 21) was not d
 7. The real `/ask --agent claude --model sonnet Reply PONG` (commit 21, not done): a real child is spawned from the worker with
    `ANTHROPIC_*` removed, the reply prints above the box and `5h` in the status row moves.
 
-## Observation, not fixed
+## Ctrl+R preview (fixed)
 
-While searching with Ctrl+R the box shows its placeholder, not the match being previewed (the `search_row` golden shows it); Enter does
-fill the box with the match. Not investigated.
+While searching, the box showed its placeholder instead of the match being previewed. The cause was not the placeholder: prompt_toolkit's `BufferControl` has `preview_search=False` by default (`PromptSession` turns it on), so the control kept drawing the old, empty buffer. The box now sets `preview_search=True`; the `search_row` golden shows `› /status` while the search row says `I-search backward: sta`.

@@ -64,6 +64,7 @@ def test_ctrl_r_replaces_the_status_row_with_the_search_row(tty, tmp_path):
     s.wait_for(re.compile("i-search", re.I))
     text = s.settle()
     assert "/ commands" not in text
+    assert "› /status" in text and "type / for commands" not in text  # the box previews the match, not the placeholder
     tty_golden.check("search_row", s, tmp_path)
     s.send("\r")  # accepts the match into the box
     s.settle()
