@@ -144,6 +144,17 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             console.line(f"{question} [y/N] {shown}", "dim")  # the box is erased; keep the question and the answer in scrollback
             return answer.lower() in ("y", "yes")
 
+        def choose(question: str) -> str:
+            try:
+                answer = box.read(plain=True, title=question).strip().lower()
+            except (KeyboardInterrupt, EOFError):
+                return ""  # the default is No
+            shown = answer if answer in ("r", "run", "p", "plan", "n", "no") else ("?" if answer else "")
+            console.line(f"{question} {shown}", "dim")
+            return answer
+
+        shell.choose = choose
+
         while True:
             controller.pump()  # a job that worked while a command ran: show it before the next box opens
             console.flush()

@@ -113,6 +113,8 @@ class Rig:
         self.shell = ShellSession(session)
         self.console = ShellConsole(lambda: session.theme, write=self.out.append, width=400, clear=self._clear)
         self.shell.controller = RunController(self.console, self.shell)
+        self.choice = ""  # what a multiple-choice question gets
+        self.shell.choose = lambda q: self.asked.append(q) or self.choice
 
     def _clear(self):
         self.cleared += 1

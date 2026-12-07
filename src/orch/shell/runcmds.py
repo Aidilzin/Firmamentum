@@ -20,6 +20,7 @@ from ..view import fmt_tokens, stop_info
 from .console import ShellConsole
 from .controller import BusyError, Job, JobContext
 from .parse import Command
+from .registry import REGISTRY
 from .quick import slash_line
 from .runlines import result_text
 from .state import ShellSession
@@ -376,3 +377,30 @@ def sandbox_test_cmd(shell: ShellSession, cmd: Command, console: ShellConsole, c
 
     _call_job(shell, console, "sandbox test", work)
     return True
+
+
+# ---- a task typed without a slash ----
+
+TASK_QUESTION = "Run this task? [r]un  [p]lan  [N]o"
+
+
+def task(shell: ShellSession, text: str, console: ShellConsole) -> None:
+    """Free text is a task. It is never run without a question: `r` plans and builds, `p` only plans, anything else (Enter,
+    Ctrl-C, Ctrl-D, a typo) is No. There is no second confirmation after `r` or `p`."""
+    if _busy(shell, console):
+        return
+    p = prepare(shell, Command(REGISTRY["run"]))
+    try:
+        services.check_run_request(p.target, None)
+    except services.ServiceError as e:
+        console.error(e.message)
+        console.line("/plan <task> still works: planning runs no tests.", "dim")
+        return
+    console.lines(preview_lines(p.cfg, shell.session.theme), "dim")
+    answer = shell.choose(TASK_QUESTION)
+    if answer in ("r", "run"):
+        start_plan_and_exec(shell, console, text, p)
+    elif answer in ("p", "plan"):
+        start_plan_and_exec(shell, console, text, p, execute=False)
+    else:
+        console.line("Not run. Nothing was spent.", "dim")

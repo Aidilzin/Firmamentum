@@ -304,3 +304,67 @@ def test_sandbox_test_refusal_is_an_error_line(tmp_path):
     run_line(r, "/sandbox test")
     settle(r)
     assert "sandbox: off" in r.said
+
+
+# ---- free text ----
+
+
+def say(r, text, choice=""):
+    r.choice = choice
+    r.asked.clear()
+    r.out.clear()
+    dispatch(r.shell, parse_line(text, REGISTRY), r.console, lambda q: r.asked.append(q) or False)
+
+
+@pytest.mark.parametrize("choice", ["", "n", "no", "x", "rp", "yes"])
+def test_free_text_that_is_not_run_or_plan_is_no_and_spends_nothing(tmp_path, choice):
+    r = mk(tmp_path, top=CFG_TOP)
+    fb = fake_adapter(r, [])
+    say(r, "please fix the bug", choice)
+    assert r.asked == ["Run this task? [r]un  [p]lan  [N]o"] and fb.requests == [] and "Nothing was spent" in r.said
+    assert not r.shell.controller.active
+
+
+def test_free_text_question_golden(tmp_path):
+    r = mk(tmp_path, top=CFG_TOP)
+    fake_adapter(r, [])
+    say(r, "please fix the bug", "")
+    check("free_text_question", "\n".join([r.said.rstrip(), *r.asked]) + "\n", tmp_path)
+
+
+def test_a_cancelled_question_is_no(tmp_path):
+    r = mk(tmp_path, top=CFG_TOP)
+    fb = fake_adapter(r, [])
+    r.shell.choose = lambda q: ""  # what the loop returns for Ctrl-C and Ctrl-D
+    dispatch(r.shell, parse_line("fix it", REGISTRY), r.console, lambda q: False)
+    assert fb.requests == []
+
+
+def test_free_text_p_makes_one_planner_call_and_no_more(tmp_path, env):  # noqa: F811
+    repo, setup, r = real_repo_rig(tmp_path, env)
+    fb = fake_adapter(r, [planner(good_plan(steps=[step("s1")]))])
+    say(r, "add storage", "p")
+    settle(r)
+    assert len(fb.requests) == 1 and "planned" in r.said and "Result:" not in r.said
+
+
+def test_free_text_r_plans_then_builds(tmp_path, env):  # noqa: F811
+    repo, setup, r = real_repo_rig(tmp_path, env)
+    fb = fake_adapter(r, [planner(good_plan(steps=[step("s1")])), edit({"src/s1.py": "a = 1\n"})])
+    say(r, "add storage", "r")
+    settle(r)
+    assert len(fb.requests) == 2 and "Result: done" in r.said
+
+
+def test_the_same_free_text_typed_again_asks_again(tmp_path):
+    r = mk(tmp_path, top=CFG_TOP)
+    fake_adapter(r, [])
+    for _ in range(2):
+        say(r, "fix it", "n")
+        assert len(r.asked) == 1
+
+
+def test_free_text_with_no_test_command_refuses_with_the_plan_hint(tmp_path):
+    r = mk(tmp_path, repo_options={"test_command": ""})
+    say(r, "fix it", "r")
+    assert r.asked == [] and "no test_command" in r.said and "/plan <task> still works" in r.said
