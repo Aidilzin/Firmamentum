@@ -188,8 +188,9 @@ def version(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: C
 def sandbox(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Confirm) -> bool:
     what = cmd.args[0].lower()
     if what == "test":
-        console.line("/sandbox test runs for minutes and is not built into the shell yet. From your terminal: orch sandbox test ...", "warning")
-        return True
+        from .runcmds import sandbox_test_cmd  # a job on the run controller: it runs for minutes
+
+        return sandbox_test_cmd(shell, cmd, console, confirm)
     if what != "check":
         console.error(f"say /sandbox check or /sandbox test, not {cmd.args[0]!r}")
         return True

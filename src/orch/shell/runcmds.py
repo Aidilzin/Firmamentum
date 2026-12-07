@@ -276,3 +276,103 @@ def _present_outcome(shell: ShellSession, console: ShellConsole, res: JobResult)
     else:
         for line in nxt:
             console.line(f"Next: {line}", "dim")
+
+
+# ---- /merge, /ask, /sandbox test ----
+
+
+@dataclass
+class CallResult:
+    """What the worker of merge, ask and sandbox test returns, as lines to print: (text, is_error)."""
+
+    lines: list[tuple[str, bool]]
+    private: bool = False  # shown, but not recorded in the transcript (agent text, test output)
+    ok: bool = True
+
+
+def _print_lines(console: ShellConsole, res: CallResult) -> None:
+    def show() -> None:
+        for text, is_error in res.lines:
+            console.line(text, "error" if is_error else None)
+
+    if res.private:
+        with console.private("[output not recorded]"):
+            show()
+    else:
+        show()
+
+
+def _call_job(shell: ShellSession, console: ShellConsole, label: str, work, run_id: str | None = None) -> None:
+    def done(res) -> None:
+        if isinstance(res, str):
+            console.error(res)
+        else:
+            _print_lines(console, res)
+
+    shell.controller.start(Job(label, work, done, run_id=run_id))
+
+
+def merge_cmd(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Confirm) -> bool:
+    if _busy(shell, console):
+        return True
+    p = prepare(shell, cmd, models=False)
+    run_dir = shell.find_run_dir(cmd.args[0] if cmd.args else None, (cmd.values("--repo") or (None,))[0])
+    if not _ask(console, confirm, cmd.spec.confirm or "Merge?"):  # the default is No: Enter merges nothing
+        return True
+
+    def work(ctx: JobContext):
+        try:
+            r = services.merge(p.target, run_dir, allow_main=cmd.flag("--allow-main"), cfg=p.cfg, log=ctx.log, cancel=ctx.cancel)
+        except services.ServiceError as e:
+            return e.message
+        return CallResult(report.merge_lines(r, run_dir.name, p.target.sandbox == "docker"), ok=r.outcome in ("merged", "already"))
+
+    _call_job(shell, console, "merge", work)
+    return True
+
+
+def ask_cmd(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Confirm) -> bool:
+    if _busy(shell, console):
+        return True
+    agents = cmd.values("--agent")
+    if not agents or agents[0] not in ("claude", "agy"):
+        console.line("Usage: /ask --agent claude|agy [--model m] <prompt...>", "warning")
+        return True
+    p = prepare(shell, cmd, models=False)
+    models = cmd.values("--model")
+    if not _ask(console, confirm, cmd.spec.confirm or "This makes one call and uses plan quota."):
+        return True
+    agent, prompt, model = agents[0], cmd.text, (models[0] if models else None)
+
+    def work(ctx: JobContext):
+        r = services.ask(agent, prompt, model=model, cwd=p.target.path, db_path=p.db_path, get_adapter=shell.get_adapter, cancel=ctx.cancel)
+        return CallResult(report.ask_lines(r), private=True, ok=r.ok)
+
+    _call_job(shell, console, "ask", work)
+    return True
+
+
+def sandbox_test_cmd(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Confirm) -> bool:
+    if _busy(shell, console):
+        return True
+    p = prepare(shell, cmd, models=False)
+    flags = {k: (cmd.values(k) or [None])[0] for k in ("--src", "--timeout")}
+    try:
+        timeout = int(flags["--timeout"]) if flags["--timeout"] else 600
+    except ValueError:
+        console.error("--timeout takes a number of seconds")
+        return True
+    src = Path(flags["--src"]) if flags["--src"] else None
+    label = p.target.name or str(p.target.path)
+    console.line(f"repo {label}: tests in the sandbox, image {p.target.image}" + (" (escape probe on a scratch copy)" if cmd.flag("--probe") else ""), "dim")
+
+    def work(ctx: JobContext):
+        try:
+            res = services.sandbox_test(p.target, p.cfg, src=src, retest=cmd.flag("--retest"), timeout_s=timeout, probe=cmd.flag("--probe"),
+                                        log=ctx.log, cancel=ctx.cancel)  # fmt: skip
+        except services.ServiceError as e:
+            return e.message
+        return CallResult(report.sandbox_test_lines(res), private=True, ok=res.exit_code == 0)
+
+    _call_job(shell, console, "sandbox test", work)
+    return True
