@@ -54,6 +54,7 @@ class ShellSession:
         self._warned_light = False
         self.transcript: Transcript | None = None
         self._recorded_run: str | None = None
+        self.controller = None  # the run controller (set by the loop); `activity` below is what it shows
         self.activity: Activity | None = None  # set by the run controller while a run works; shown in the status row
         self.repo_from_cwd = False  # True when the folder the shell opened in is inside a configured repo
         self._choose_launch_repo_and_theme()

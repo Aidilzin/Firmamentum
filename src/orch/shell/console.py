@@ -124,6 +124,10 @@ class ShellConsole:
         else:
             write(text)
 
+    @property
+    def pending(self) -> bool:
+        return bool(self._pending)
+
     def flush(self) -> int:
         """Write what was deferred, in order. Returns how many pieces were written."""
         pending, self._pending = self._pending, []

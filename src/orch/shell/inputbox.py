@@ -9,11 +9,12 @@ Everything that depends on the theme is read on every render, so /theme and /asc
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Callable
 
 from prompt_toolkit.application import Application
-from prompt_toolkit.application import run_in_terminal
+from prompt_toolkit.application import in_terminal, run_in_terminal
 from prompt_toolkit.application.current import get_app
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.buffer import Buffer
@@ -56,6 +57,8 @@ class InputBox:
         self.shell, self.history, self.completer, self.clock = shell, history, completer, clock
         self.ttimeoutlen: float = 0.5  # how long a lone Esc waits to be sure it is not the start of an escape sequence
         self.timeoutlen: float = 1.0
+        self.pump: Callable[[], object] | None = None  # the run controller's `pump` (set by the loop)
+        self.console = None  # the ShellConsole the pump's output goes to
         self.app: Application | None = None  # the application of the line being read (tests look at its screen)
         self._cs = None  # the CompleteState the menu was last synced to
         self._items: list[Completion] = []  # what the menu lists, in menu order
@@ -276,4 +279,24 @@ class InputBox:
         app.refresh_interval = self.refresh_seconds(self.shell.activity is not None)
         apps.append(app)
         self.app = app
-        return app.run()
+        return app.run(pre_run=lambda: app.create_background_task(self._tick(app)))
+
+    TICK_S = 0.1  # how often a running job is pumped while the box is open
+
+    async def _tick(self, app: Application) -> None:
+        """While the box is open, show what a running job produced: pump it (every write is deferred), then print it above the
+        box in one go (`in_terminal` erases the box, the text is written, the box is drawn again under it)."""
+        while True:
+            await asyncio.sleep(self.TICK_S)
+            if self.pump is None or self.console is None:
+                continue
+            self.console.defer = True
+            try:
+                self.pump()
+            finally:
+                self.console.defer = False
+            app.refresh_interval = self.refresh_seconds(self.shell.activity is not None)
+            if self.console.pending:
+                async with in_terminal():
+                    self.console.flush()
+                app.invalidate()  # idle ticks draw nothing at all: the status row redraws by `refresh_interval` while a job works

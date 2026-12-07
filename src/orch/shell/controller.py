@@ -77,6 +77,8 @@ class RunController:
     _result: tuple[Any, BaseException | None] | None = field(default=None, repr=False)
     _seen: set[str] = field(default_factory=set, repr=False)
     _started_at: float = 0.0
+    _initial_role: str = "builder"
+    queue: list[str] = field(default_factory=list)  # typed lines waiting for the job to end
 
     # ---- state ----
     @property
@@ -100,7 +102,8 @@ class RunController:
         self._ctx = JobContext(EventBuffer(self.buf_size), threading.Event())
         if job.run_id:
             self.shell.run_id = job.run_id
-        self.shell.activity = Activity("planner" if job.label in ("plan", "run") else "builder", job.label, self._started_at)
+        self._initial_role = "planner" if job.label in ("plan", "run") else "builder"
+        self._refresh_activity()
         self._thread = threading.Thread(target=self._work, args=(job, self._ctx), name=f"orch-{job.label}", daemon=True)
         self._thread.start()
 
@@ -132,11 +135,23 @@ class RunController:
         new = progress_for(event, self.progress)
         if new is not None and new != self.progress:
             self.progress = new
-            self.shell.activity = Activity(new.role, f"{new.word} {new.step}" if new.step else new.word, self._started_at)
+            self._refresh_activity()
         lines = event_lines(event, self._seen)
         for line in lines:
             self._print(line)
         return len(lines)
+
+    def _refresh_activity(self) -> None:
+        """What the status row shows, rebuilt whenever the progress, the stop state or the queue changes."""
+        if self.job is None:
+            self.shell.activity = None
+            return
+        p = self.progress
+        phase = (f"{p.word} {p.step}" if p.step else p.word) if p else self.job.label
+        self.shell.activity = Activity(
+            p.role if p else self._initial_role, phase, self._started_at, p.index if p else 0, p.of if p else 0, p.step if p else None,
+            "stopping" if self.presses else "working", len(self.queue), self.presses,
+        )  # fmt: skip
 
     def _print(self, line: Line) -> None:
         if line.kind == "demon" and line.role:
@@ -166,6 +181,7 @@ class RunController:
         if self._ctx is None:
             return False
         self.stopped_by_you = True
+        self._refresh_activity()
         self._ctx.cancel.set()
         if self._ctx.executor is not None:
             self._ctx.executor.cancel()
@@ -185,4 +201,5 @@ class RunController:
             return 0
         self.presses += 1
         self.cancel() if self.presses == 1 else self.stop_now()
+        self._refresh_activity()
         return self.presses

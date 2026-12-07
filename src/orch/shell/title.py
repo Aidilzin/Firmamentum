@@ -19,8 +19,15 @@ class TitleState:
 
 
 def title_state(shell) -> TitleState:
-    """The state the tab shows now. (The run controller adds working, needs-you and stopping.)"""
-    return TitleState()
+    """The state the tab shows now: working (the demon and step n of m), stopping, or idle."""
+    a = shell.activity
+    if a is None:
+        return TitleState()
+    if a.state == "needs_you":
+        return TitleState(NEEDS_YOU)
+    if a.state == "stopping":
+        return TitleState(STOPPING)
+    return TitleState(WORKING, a.role, a.step, a.of)
 
 
 def title_text(repo: str, state: TitleState | None, theme: Theme) -> str:
