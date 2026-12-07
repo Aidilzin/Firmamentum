@@ -10,7 +10,7 @@ from prompt_toolkit.application.current import get_app_session
 from prompt_toolkit.history import FileHistory
 from prompt_toolkit.patch_stdout import patch_stdout
 
-from .. import termbg
+from .. import doctor, sandbox, termbg
 from ..session import Session
 from .complete import OrchCompleter
 from .cheatsheet import cheat_sheet
@@ -99,6 +99,19 @@ def farewell_text(shell: ShellSession, commands: int) -> str:
     return text
 
 
+def reap_orphans(session: Session) -> list[str]:
+    """At launch: remove sandbox containers whose run is not executing or whose orch process is gone, and say so, one line each.
+    Silent and free for a config with no docker repo; never raises."""
+    try:
+        cfg = session.config_or_none
+        if cfg is None or not any(r.sandbox == "docker" for r in cfg.repos.values()):
+            return []
+        reaped, _ = doctor.sweep_orphans(doctor.Context(), cfg)
+        return [doctor.orphan_line(o, ok) for o, ok in reaped]
+    except Exception:  # noqa: BLE001 - housekeeping must never stop the shell from opening
+        return []
+
+
 def ring() -> None:
     """Ask the real terminal for its bell, once."""
     out = get_app_session().output
@@ -109,8 +122,11 @@ def ring() -> None:
 def run_shell(session: Session, *, input=None, output=None, write: Callable[[str], None] | None = None, show_home: bool = True,
               echo_write: Callable[[str], None] | None = None, clear: Callable[[], None] | None = None,
               detect: Callable[[], str | None] | None = None, continue_session: bool = False,
-              title_write: Callable[[str], None] | None = None, get_adapter: Callable[[str], object] | None = None, bell: Callable[[], None] | None = None) -> int:  # fmt: skip
+              title_write: Callable[[str], None] | None = None, get_adapter: Callable[[str], object] | None = None, bell: Callable[[], None] | None = None,
+              reap: Callable[[], list[str]] | None = None) -> int:  # fmt: skip
     shell = ShellSession(session)
+    if reap is None and input is None and output is None:
+        reap = lambda: reap_orphans(session)  # noqa: E731 - the real terminal; tests inject theirs and never reach Docker
     if get_adapter is not None:
         shell.get_adapter = get_adapter
     if detect is None and input is None and output is None and termbg.usable(session.env):
@@ -133,6 +149,8 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
         shell.start_transcript()
         if resume is not None:
             _show_resumed(shell, console, resume)
+        for line in (reap() if reap else []):
+            console.line(line, "dim")
         box = InputBox(shell, CappedFileHistory(shell.history_path), OrchCompleter(shell))
         controller = RunController(console, shell)
         shell.controller = controller
@@ -194,8 +212,10 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             controller.wait(5.0)
             controller.pump()
             console.flush()
+            gone = sandbox.sweep_mine(lambda m: console.line(m, "warning"))  # killing the docker CLI leaves its container running
             console.line("Left at once" + (f" ({killed} process tree{'s' if killed != 1 else ''} killed)" if killed else "") +
-                         ". /resume continues the run; if a sandbox container is left, `docker ps` shows it.", "warning")  # fmt: skip
+                         (f", {len(gone)} sandbox container{'s' if len(gone) != 1 else ''} removed" if gone else "") +
+                         ". /resume continues the run.", "warning")  # fmt: skip
 
         exit_code = 0
         told_serial = -1

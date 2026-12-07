@@ -85,6 +85,8 @@ class Context:
     is_git_repo: Callable[[Path], bool] = lambda p: workspace.git(p, "rev-parse", "--git-dir", check=False).returncode == 0
     docker: Callable[[str], sandbox.ProbeResult] = lambda image: sandbox.docker_probe(image)  # always asks the engine
     containers: Callable[[], list[sandbox.Container]] = lambda: sandbox.list_containers()
+    pid_alive: Callable[[int], bool] = lambda pid: sandbox.process_alive(pid)
+    reap: Callable[[list[sandbox.Orphan]], list[tuple[sandbox.Orphan, bool]]] = lambda orphans: sandbox.reap(orphans)  # removes them
     git_version: Callable[[], tuple[int, int] | None] = lambda: workspace.git_version()
 
 
@@ -302,31 +304,43 @@ def _live_runs(cfg: Config) -> dict[str, tuple[str, bool]]:
     return out
 
 
-def check_orphan_containers(ctx: Context, cfg: Config) -> list[Check]:
-    """One warning per run label that has sandbox containers but no live run behind it. Removes nothing: the fix is the
-    exact `docker rm -f` command. A label from `orch sandbox test` (`manual-...`) is reported too: a test may still run."""
+def sweep_orphans(ctx: Context, cfg: Config) -> tuple[list[tuple[sandbox.Orphan, bool]], list[sandbox.Container]]:
+    """Remove the sandbox containers nobody will clean up (see `sandbox.find_orphans`). Returns each one with whether it was removed,
+    and the `manual-` containers that stay (`orch sandbox test` may still be running). Never raises: when the engine cannot answer
+    there is nothing to do, and the engine row already says so."""
     try:
         found = ctx.containers()
-    except sandbox.SandboxError:
-        return []  # the engine row already says the engine is not answering
-    by_label: dict[str, list[sandbox.Container]] = {}
-    for c in found:
-        by_label.setdefault(c.run, []).append(c)
-    runs = _live_runs(cfg) if any(not label.startswith("manual-") for label in by_label) else {}
+        orphans = sandbox.find_orphans(found, _live_runs(cfg), ctx.pid_alive)
+    except (sandbox.SandboxError, OSError):
+        return [], []
+    reaped = ctx.reap(orphans) if orphans else []
+    gone = {o.container.id for o in orphans}
+    return reaped, [c for c in found if c.run.startswith("manual-") and c.id not in gone]
+
+
+def orphan_line(orphan: sandbox.Orphan, removed: bool) -> str:
+    """One line for a container that was found: what happened to it, and the command when it could not be removed."""
+    c = orphan.container
+    if removed:
+        return f"removed sandbox container {c.id[:12]} (run {c.run}; {orphan.why})"
+    return f"could not remove sandbox container {c.id[:12]} (run {c.run}; {orphan.why}); remove by hand: docker rm -f {c.id}"
+
+
+def check_orphan_containers(ctx: Context, cfg: Config) -> list[Check]:
+    """One row per container left behind by a run that is not running or a process that is gone: it is removed. A `manual-` container
+    whose process may still be alive is only reported."""
+    reaped, manual = sweep_orphans(ctx, cfg)
     out: list[Check] = []
-    for label, boxes in sorted(by_label.items()):
-        if label.startswith("manual-"):
-            why = "left by `orch sandbox test`; a test in another terminal may still be running"
-        elif label not in runs:
-            why = "no run with this id in the configured repos"
+    for orphan, removed in reaped:
+        c = orphan.container
+        name = f"sandbox container {c.id[:12]}"
+        if removed:
+            out.append(Check(name, OK, f"removed; run {c.run}; {orphan.why}"))
         else:
-            status, live = runs[label]
-            if live:
-                continue  # a live run owns it
-            why = "the run died mid-step (status executing, no process holds it)" if status == "executing" else f"the run is {status}"
-        ids = " ".join(c.id for c in boxes)
-        out.append(Check(f"sandbox containers {label}", WARN, f"{len(boxes)} left over ({boxes[0].status}); {why}",
-                         f"if nothing is running: docker rm -f {ids}"))  # fmt: skip
+            out.append(Check(name, WARN, f"could not remove; run {c.run}; {orphan.why}", f"docker rm -f {c.id}"))
+    for c in manual:
+        out.append(Check(f"sandbox container {c.id[:12]}", WARN, f"left by `orch sandbox test` ({c.status}); a test in another terminal may still be running",
+                         f"if nothing is running: docker rm -f {c.id}"))  # fmt: skip
     return out
 
 

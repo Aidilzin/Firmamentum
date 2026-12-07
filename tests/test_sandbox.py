@@ -1,5 +1,6 @@
 """orch.sandbox: argv builders, probe cache, fail-closed `require`. No Docker is ever started."""
 
+import os
 import re
 
 import pytest
@@ -46,7 +47,7 @@ def test_argv_is_closed_by_default(tmp_path):
     assert pairs(a, "--security-opt") == ["no-new-privileges"]
     assert "--read-only" in a
     assert "--rm" not in a  # the stopped container stays so `docker inspect` can say why it stopped
-    assert pairs(a, "--label") == ["orch.run=run-1"]
+    assert pairs(a, "--label") == ["orch.run=run-1", f"orch.pid={os.getpid()}"]
     assert pairs(a, "--pids-limit") == ["512"]
     assert pairs(a, "--memory") == ["4g"] and pairs(a, "--cpus") == ["4"]
     assert "--privileged" not in a and "--env-file" not in a and "--network=host" not in a
@@ -161,7 +162,7 @@ def test_warm_step_has_network_and_a_writable_venv_but_the_same_lockdown(tmp_pat
     assert {"UV_LINK_MODE=copy", "UV_CACHE_DIR=/uvcache", "UV_PROJECT_ENVIRONMENT=/venv"} <= set(pairs(a, "-e"))
     assert a[a.index(SPEC.image) + 1 :] == ["sh", "-c", "uv sync --frozen && touch /venv/.orch-ready"]
     assert pairs(a, "--cap-drop") == ["ALL"] and "--read-only" in a and pairs(a, "--user") == ["1000:1000"]
-    assert pairs(a, "--label") == ["orch.run=r"]
+    assert pairs(a, "--label") == ["orch.run=r", f"orch.pid={os.getpid()}"]
 
 
 # ---------- venv volume name ----------

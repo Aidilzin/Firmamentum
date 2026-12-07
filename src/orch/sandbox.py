@@ -11,8 +11,10 @@ fallback to running on the host; the only way out is an explicit `sandbox: off` 
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import secrets
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -26,6 +28,8 @@ CACHE_OK_S = 30.0  # a successful probe may be reused this long (display only); 
 PROBE_TIMEOUT_S = 10  # `docker info` hangs while Docker Desktop is half started; do not wait longer than this
 UV_CACHE_VOLUME = "orch-uv-cache"
 RUN_LABEL = "orch.run"
+PID_LABEL = "orch.pid"  # the orch process that started the container: if it is gone, so is whoever would clean up
+started_here = False  # True once this process built the arguments for a container (so cleanup on exit knows whether to ask the engine)
 SANDBOX_USER = "1000:1000"
 OFF_WARNING = "sandbox: off (tests run on this machine, unconfined)"
 
@@ -92,8 +96,11 @@ def container_name(run_id: str) -> str:
 def _hardening(spec: Spec, run_id: str, name: str) -> list[str]:
     # No `--rm`: the stopped container must still exist after the run so `docker inspect` can say why it stopped
     # (exit code, out of memory, never started). `sweep` removes it afterwards.
+    global started_here
+    started_here = True
     return [
         "--name", _check(name, _VOLUME, "container name"), "--label", f"{RUN_LABEL}={_check(run_id, _RUN_ID, 'run id')}",
+        "--label", f"{PID_LABEL}={os.getpid()}",
         "--user", SANDBOX_USER, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
         "--read-only", "--tmpfs", "/tmp", "--tmpfs", f"/work:exec,uid={SANDBOX_USER.split(':')[0]},size=2g",
         "--pids-limit", "512", "--memory", spec.memory, "--cpus", str(spec.cpus),
@@ -260,7 +267,30 @@ def _ok(out: ProcessOutput) -> bool:
 def sweep(run_id: str, log: Callable[[str], None] = lambda m: None) -> list[str]:
     """Force-remove every container (running or stopped) labelled `orch.run=<run_id>`. Returns the ids removed.
     Never raises: a failure is logged with the exact command to check by hand, and the run goes on."""
-    label = f"{RUN_LABEL}={_check(run_id, _RUN_ID, 'run id')}"
+    return _sweep_label(f"{RUN_LABEL}={_check(run_id, _RUN_ID, 'run id')}", log)
+
+
+def sweep_mine(log: Callable[[str], None] = lambda m: None) -> list[str]:
+    """Force-remove every container this process started (label `orch.pid=<our pid>`): the third Ctrl-C, where killing the docker CLI
+    leaves its container running. Does nothing, and asks the engine nothing, when this process never started one."""
+    if not started_here:
+        return []
+    return _sweep_label(f"{PID_LABEL}={os.getpid()}", log)
+
+
+def remove_ids(ids: list[str], log: Callable[[str], None] = lambda m: None) -> bool:
+    """`docker rm -f` these container ids. False (and a logged hand command) when the engine refuses."""
+    ids = [i for i in ids if _CONTAINER_ID.fullmatch(i)]
+    if not ids:
+        return True
+    rm = docker_call(["docker", "rm", "-f", *ids])
+    if not _ok(rm):
+        log(f"warning: could not remove sandbox containers ({_why(rm)}); remove by hand: docker rm -f {' '.join(ids)}")
+        return False
+    return True
+
+
+def _sweep_label(label: str, log: Callable[[str], None]) -> list[str]:
     ps = docker_call(["docker", "ps", "-aq", "--filter", f"label={label}"])
     if not _ok(ps):
         log(f"warning: could not list sandbox containers ({_why(ps)}); check by hand: docker ps -a --filter label={label}")
@@ -301,21 +331,81 @@ class Container:
     id: str
     run: str  # the orch.run label
     status: str  # docker's own text, e.g. "Up 3 minutes" or "Exited (0) 2 hours ago"
+    pid: str = ""  # the orch.pid label ("" for a container started before the label existed)
 
 
 def list_containers() -> list[Container]:
     """Every container with an `orch.run` label, any state. Raises SandboxError when the engine cannot answer."""
-    fmt = "{{.ID}}|{{.Label \"" + RUN_LABEL + "\"}}|{{.Status}}"
+    fmt = "{{.ID}}|{{.Label \"" + RUN_LABEL + "\"}}|{{.Status}}|{{.Label \"" + PID_LABEL + "\"}}"
     out = docker_call(["docker", "ps", "-a", "--filter", f"label={RUN_LABEL}", "--format", fmt])
     if not _ok(out):
         raise SandboxError(f"cannot list sandbox containers: {_why(out)}")
     found: list[Container] = []
     for line in out.stdout.splitlines():
         cid, _, rest = line.strip().partition("|")
-        label, _, status = rest.partition("|")
+        label, _, rest = rest.partition("|")
+        status, _, pid = rest.rpartition("|")
         if _CONTAINER_ID.fullmatch(cid):
-            found.append(Container(cid, label, status))
+            found.append(Container(cid, label, status, pid.strip()))
     return found
+
+
+def process_alive(pid: int) -> bool:
+    """Is there a process with this pid? (A pid can be reused, which errs towards "alive": a container is then kept, never removed.)"""
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype = ctypes.c_void_p
+        k.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return ctypes.get_last_error() == 5  # access denied: it exists
+        code = ctypes.c_uint32()
+        k.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+        ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+        k.CloseHandle.argtypes = [ctypes.c_void_p]
+        k.CloseHandle(h)
+        return bool(ok) and code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)  # POSIX only: on Windows signal 0 would be Ctrl-C
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+@dataclass(frozen=True)
+class Orphan:
+    container: Container
+    why: str
+
+
+def find_orphans(containers: list[Container], runs: dict[str, tuple[str, bool]], pid_alive: Callable[[int], bool] = process_alive) -> list[Orphan]:
+    """Containers nobody will clean up. `runs` maps a run id to (status, a process holds it). Removed when the orch process that
+    started the container is gone, or when its run is not executing (no process holds the run). A `manual-` container (from
+    `orch sandbox test`) has no run: it goes only when its process is gone, and one without a pid label is left alone."""
+    out: list[Orphan] = []
+    for c in containers:
+        pid = int(c.pid) if c.pid.isdigit() else 0
+        if pid and not pid_alive(pid):
+            out.append(Orphan(c, f"its orch process (pid {pid}) is gone"))
+        elif c.run.startswith("manual-"):
+            continue
+        elif c.run not in runs:
+            out.append(Orphan(c, "no run with this id in the configured repos"))
+        elif not runs[c.run][1]:
+            status = runs[c.run][0]
+            out.append(Orphan(c, "the run died mid-step (no process holds it)" if status == "executing" else f"the run is {status}"))
+    return out
+
+
+def reap(orphans: list[Orphan], log: Callable[[str], None] = lambda m: None) -> list[tuple[Orphan, bool]]:
+    """Remove each orphan, one engine call per container, so one line can say what happened to each. Never raises."""
+    return [(o, remove_ids([o.container.id], log)) for o in orphans]
 
 
 _clock = time.monotonic
