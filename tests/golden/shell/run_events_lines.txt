@@ -1,0 +1,5 @@
+dim      s1: Add storage
+dim      [s1] ok: Maxwell (builder) building
+warning  s1: the builder call failed (timeout)
+success  s1: done, committed <SHA>
+dim      s2: Second (continuing at need_repair)
