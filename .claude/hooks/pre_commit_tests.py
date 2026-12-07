@@ -30,6 +30,43 @@ def log(line: str) -> None:
         pass
 
 
+def contain() -> None:
+    """Put this process in a Windows job object that kills everything in it when the hook exits. pytest and its xdist workers
+    then cannot outlive the hook (a timeout used to kill only `uv`; orphaned test trees were found after several commits)."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = wintypes.HANDLE
+    k.GetCurrentProcess.restype = wintypes.HANDLE
+    k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    k.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    job = k.CreateJobObjectW(None, None)
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("a", ctypes.c_int64), ("b", ctypes.c_int64), ("LimitFlags", wintypes.DWORD), ("c", ctypes.c_size_t), ("d", ctypes.c_size_t),
+                    ("e", wintypes.DWORD), ("f", ctypes.c_ssize_t), ("g", wintypes.DWORD), ("h", wintypes.DWORD)]
+
+    class IoCounters(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_uint64) for n in "abcdef"]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("Basic", Basic), ("Io", IoCounters), ("p", ctypes.c_size_t), ("j", ctypes.c_size_t), ("pm", ctypes.c_size_t), ("pk", ctypes.c_size_t)]
+
+    info = Extended()
+    info.Basic.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    ok = k.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+    ok = ok and k.AssignProcessToJobObject(job, k.GetCurrentProcess())
+    if not ok:
+        log(f"job object not set up (error {ctypes.get_last_error()}); leftover test processes are possible")
+    _KEEP.append(job)  # the handle stays open until this process ends, which is what triggers the kill
+
+
+_KEEP: list = []
+
+
 def main() -> int:
     data = json.load(sys.stdin)
     command = (data.get("tool_input") or {}).get("command") or ""
@@ -37,6 +74,10 @@ def main() -> int:
     log(f"{'COMMIT' if matched else 'skip'} {command[:200]!r}")
     if not matched:
         return 0
+    try:
+        contain()
+    except Exception as e:  # noqa: BLE001 - cleanup only; the tests still run
+        log(f"contain failed {e!r}")
     try:
         done = subprocess.run(
             ["uv", "run", "pytest", "-q", "-n", "4"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S
