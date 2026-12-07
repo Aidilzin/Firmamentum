@@ -58,6 +58,8 @@ class ShellSession:
         self.choose: Callable[[str], str] = lambda question: ""  # a multiple-choice question; the loop sets the real one
         self.get_adapter = default_get_adapter  # name -> AgentAdapter; a test injects a fake (run_shell(get_adapter=...))
         self.controller = None  # the run controller (set by the loop); `activity` below is what it shows
+        self.pause: Activity | None = None  # a finished job left something for you (approve, answer); shown until the run's state changes
+        self.pause_run: str | None = None
         self.activity: Activity | None = None  # set by the run controller while a run works; shown in the status row
         self.repo_from_cwd = False  # True when the folder the shell opened in is inside a configured repo
         self._choose_launch_repo_and_theme()
@@ -179,6 +181,13 @@ class ShellSession:
     def invalidate(self) -> None:
         """Forget the cached toolbar numbers (a command may have changed them)."""
         self._glance = None
+
+    @property
+    def shown_activity(self) -> Activity | None:
+        """What the status row and the tab title show: the working job, else the pause of the run you are on."""
+        if self.activity is not None:
+            return self.activity
+        return self.pause if self.pause is not None and self.pause_run == self.run_id else None
 
     def glance(self) -> ToolbarData:
         """The idle toolbar's data. Cached for GLANCE_TTL_S; a failing query leaves that part empty, never the toolbar."""

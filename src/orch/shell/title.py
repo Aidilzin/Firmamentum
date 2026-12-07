@@ -20,7 +20,7 @@ class TitleState:
 
 def title_state(shell) -> TitleState:
     """The state the tab shows now: working (the demon and step n of m), stopping, or idle."""
-    a = shell.activity
+    a = shell.shown_activity
     if a is None:
         return TitleState()
     if a.state == "needs_you":

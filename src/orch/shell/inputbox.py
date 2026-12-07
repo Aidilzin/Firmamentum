@@ -108,7 +108,7 @@ class InputBox:
 
     def _status(self) -> list[tuple[str, str]]:
         width = get_app().output.get_size().columns
-        return status_row(self.shell.glance(), self.shell.activity, self.theme, width, self.clock(), self.reduced_motion)
+        return status_row(self.shell.glance(), self.shell.shown_activity, self.theme, width, self.clock(), self.reduced_motion)
 
     # ---- the slash menu: state ----
     @staticmethod

@@ -100,6 +100,7 @@ class RunController:
         if self.job is not None:
             raise BusyError("a run is active: /status shows it, /stop stops it.")
         self.job, self.latest, self.progress, self.presses = job, None, None, 0
+        self.shell.pause = None
         self.serial += 1
         self.stopped_by_you, self.last_error = False, None
         self._seen = set()
@@ -182,6 +183,19 @@ class RunController:
             self.console.error(f"{job.label} stopped on an internal error: {error!r}")
         elif job.done is not None:
             job.done(value)
+
+    def pause(self, status: str, step: str | None) -> None:
+        """A job ended and the run waits for you: the status row and the tab title say so until the run's state changes, and the
+        terminal rings once (not on redraws)."""
+        word, command = ("approve", "/approve") if status == "awaiting_approval" else ("answer", "/answer")
+        what = f"{word} {step}" if step else word
+        role = self.progress.role if self.progress else self._initial_role
+        self.shell.pause = Activity(role, "needs you", self.clock(), step=0, of=0, step_id=step, state="needs_you", note=f"{what} {self._dot()} {command}")
+        self.shell.pause_run = self.shell.run_id
+        self.console.bell()
+
+    def _dot(self) -> str:
+        return self.console.theme.sym("star_pending")
 
     # ---- waiting and stopping ----
     def wait(self, timeout: float | None = None) -> bool:

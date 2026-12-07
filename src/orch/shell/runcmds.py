@@ -264,6 +264,8 @@ def _present_plan(shell: ShellSession, console: ShellConsole, res: JobResult) ->
             console.line(f"[{r.meta['status']} | {outcome.total_tokens} tokens | {len(outcome.results)} call(s)]", "dim")
     for line in _next_lines(shell, r.next):
         console.line(f"Next: {line}", "dim")
+    if r.meta.get("status") == "needs_input":
+        shell.controller.pause("needs_input", None)  # the plan itself needs an answer
 
 
 def _present_outcome(shell: ShellSession, console: ShellConsole, res: JobResult) -> None:
@@ -272,6 +274,8 @@ def _present_outcome(shell: ShellSession, console: ShellConsole, res: JobResult)
     console.line(f"Result: {result_text(o.status, o.step_id, o.message)}", attr)
     meta = load_meta(run_dir)
     nxt = _next_lines(shell, services.next_actions(meta, run_dir, shell.session.repo().name))
+    if o.status in services.WAITING_FOR_YOU:
+        shell.controller.pause(o.status, o.step_id)
     if o.status != "done":
         console.print(render_stop_panel(stop_info(o.status, o.step_id, o.message, meta, nxt), o.status, console.theme))
     else:

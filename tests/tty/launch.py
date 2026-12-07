@@ -35,10 +35,15 @@ class StubbornAdapter(FakeAdapter):
         return AgentResult(agent=self._agent, ok=False, error_kind=ErrorKind.CANCELLED, text="")
 
 
+ASKING_PLAN = {"goal": "Add storage", "assumptions": [], "needs_input": True, "question": "Which database?", "test_command": "pytest -q", "steps": []}
+
+
 def make_adapter(name):
     name = getattr(name, "value", name)  # the one-shot commands pass an enum, the shell a string
     if os.environ.get("ORCH_TTY_FAKE") == "block":
         return BlockingAdapter(agent_name=name)
+    if os.environ.get("ORCH_TTY_FAKE") == "ask":  # a planner that needs an answer: the run pauses for you
+        return FakeAdapter([AgentResult(agent=name, ok=True, error_kind=ErrorKind.OK, structured=ASKING_PLAN, session_id="p", total_tokens=70)] * 3, agent_name=name)
     if os.environ.get("ORCH_TTY_FAKE") == "stubborn":
         return StubbornAdapter(agent_name=name)
     return FakeAdapter(text=os.environ.get("ORCH_TTY_REPLY", "PONG"), agent_name=name)
