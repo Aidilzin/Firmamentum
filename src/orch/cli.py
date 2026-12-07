@@ -121,18 +121,14 @@ def ask(
         typer.echo("Error: give exactly one of --prompt or --file.", err=True)
         raise typer.Exit(2)
     text = prompt if prompt is not None else file.read_text(encoding="utf-8")  # type: ignore[union-attr]
-    request = AgentRequest(prompt=text, cwd=cwd.resolve(), model=model)
-    result = run_agent(get_adapter(agent), request, ctx.obj.db_path)
+    result = services.ask(agent.value, text, model=model, cwd=cwd, db_path=ctx.obj.db_path, get_adapter=lambda name: get_adapter(AgentName(name)))
     if json_out:
         typer.echo(result.model_dump_json(indent=2))
-    else:
-        typer.echo(result.text)
-        typer.echo(
-            f"[{result.agent} | {result.model or 'default'} | {result.duration_ms / 1000:.1f}s"
-            f" | {result.total_tokens} tokens]"
-        )
+    lines = report_mod.ask_lines(result)
+    for line, is_error in (lines[-1:] if json_out else lines):
+        if is_error or not json_out:
+            typer.echo(line, err=is_error)
     if not result.ok:
-        typer.echo(f"Error: {result.error_kind.value}", err=True)
         raise typer.Exit(1)
 
 
@@ -518,7 +514,7 @@ def answer(
     target = _repo_or_exit(session, repo)
     run_dir = _find_or_exit(target, run_id)
     meta = load_meta(run_dir)
-    if not meta.get("steps") and step is None and meta.get("status") == "needs_input":
+    if services.answer_target(meta, step) == "plan":
         r = _or_exit(_planning, services.answer_plan, target, cfg, run_dir, text, lambda name: get_adapter(AgentName(name)),
                      db_path=session.db_path)  # fmt: skip
         _print_plan(r, summary=True)
@@ -550,27 +546,10 @@ def merge(
         raise typer.Exit(130)
     finally:
         _restore_sigint(previous)
-    if r.outcome == "already":
-        typer.echo(f"{r.branch} is already part of {r.target}; recorded {r.sha[:8]}. No tests were run.")
-        return
-    if r.outcome == "cancelled":
-        typer.echo(f"Stopped by you. Nothing was merged; {r.target} is still at {r.target_sha[:8]}.", err=True)
-        raise typer.Exit(130)
-    if r.outcome == "cannot_run":
-        what = "SANDBOX ERROR" if target.sandbox == "docker" else "Tests on the merge result: could not run"
-        detail = r.tests_detail.rstrip()
-        typer.echo(f"{what}: {detail}{'' if detail.endswith(('.', '…')) else '.'} Nothing was merged.", err=True)
-        raise typer.Exit(2)
-    if r.outcome == "tests_failed":
-        typer.echo(f"Tests on the merge result: FAIL ({r.tests_detail})")
-        typer.echo(f"Nothing was merged; {r.target} is still at {r.target_sha[:8]}.")
-        if r.tests_file:
-            typer.echo(f"Full test output: {r.tests_file}")
-        typer.echo(f"To merge anyway: read `orch diff {run_dir.name}` first, then `git merge --no-ff {r.branch}`. "
-                   "That manual merge runs this repo's git hooks on this machine.")  # fmt: skip
-        raise typer.Exit(1)
-    typer.echo(f"Tests on the merge result: PASS ({r.tests_detail})")
-    typer.echo(f"Merged {r.branch} into {r.target} as {r.sha[:8]} (not pushed).")
+    for line, is_error in report_mod.merge_lines(r, run_dir.name, target.sandbox == "docker"):
+        typer.echo(line, err=is_error)
+    if report_mod.MERGE_EXIT.get(r.outcome):
+        raise typer.Exit(report_mod.MERGE_EXIT[r.outcome])
 
 
 @app.command()
@@ -671,21 +650,16 @@ def sandbox_test(
     label = target.name or str(target.path)
     typer.echo(f"repo {label}: tests in the sandbox, image {target.image}" + (" (escape probe on a scratch copy)" if probe else ""))
     try:
-        res = manual_mod.run_manual(target, cfg.sandbox, src=src, retest=retest, timeout_s=timeout, probe=probe,
+        res = services.sandbox_test(target, cfg, src=src, retest=retest, timeout_s=timeout, probe=probe,
                                     log=lambda m: typer.echo(m, err=True))  # fmt: skip
-    except manual_mod.ManualError as e:
-        typer.echo(f"Error: {e}", err=True)
-        raise typer.Exit(2)
+    except services.ServiceError as e:
+        typer.echo(f"Error: {e.message}", err=True)
+        raise typer.Exit(e.code)
     except KeyboardInterrupt:
         typer.echo("Stopped by you. The container of this test run was removed.", err=True)
         raise typer.Exit(130)
-    if res.run.stdout:
-        typer.echo(res.run.stdout.rstrip("\n"))
-    if res.run.stderr.strip():
-        typer.echo(res.run.stderr.rstrip("\n"), err=True)
-    for kind, how in res.blocked:
-        typer.echo(f"  blocked ({kind}): {how}")
-    typer.echo(res.message, err=res.verdict in ("error", "cancelled"))
+    for line, is_error in report_mod.sandbox_test_lines(res):
+        typer.echo(line, err=is_error)
     raise typer.Exit(res.exit_code)
 
 

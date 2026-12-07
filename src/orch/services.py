@@ -13,8 +13,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
-from . import budget, sandbox, versions, workspace
-from .adapters.base import AgentAdapter
+from . import budget, sandbox, sandbox_manual, versions, workspace
+from .adapters.base import AgentAdapter, AgentRequest, AgentResult
 from .config import Config, ResolvedRepo
 from .events import RunEvent
 from .executor import ExecError, ExecOutcome, Executor, check_hidden_tests
@@ -479,3 +479,60 @@ def answer_plan(
         return PlanResult(run_dir, outcome, new_meta, next_actions(new_meta, run_dir, target.name))
     atomic_write(run_dir / "request.md", clarified + "\n")
     return PlanResult(run_dir, outcome, new_meta, _plan_next(outcome, new_meta, run_dir, target.name))
+
+
+# ---------- one-shot calls, the sandbox by hand, and the small questions the commands ask ----------
+
+def ask(agent: str, prompt: str, *, model: str | None, cwd: Path, db_path: Path | None, get_adapter: Callable[[str], AgentAdapter],
+        cancel: threading.Event | None = None) -> AgentResult:  # fmt: skip
+    """One call to one CLI, logged in the usage database. Returns the result; a failed call is `result.ok` False, not an exception."""
+    request = AgentRequest(prompt=prompt, cwd=Path(cwd).resolve(), model=model, cancel=cancel)
+    return budget.run_agent(get_adapter(agent), request, db_path)
+
+
+def sandbox_test(target: ResolvedRepo, cfg: Config, *, src: Path | None = None, retest: bool = False, timeout_s: int = 600,
+                 probe: bool = False, log: Callable[[str], None] = lambda m: None, cancel: threading.Event | None = None):  # fmt: skip
+    """The repo's tests in the sandbox by hand (no model call, no run folder). A refusal is a ServiceError with code 2."""
+    try:
+        return sandbox_manual.run_manual(target, cfg.sandbox, src=src, retest=retest, timeout_s=timeout_s, probe=probe, log=log,
+                                         cancel=cancel)  # fmt: skip
+    except sandbox_manual.ManualError as e:
+        raise ServiceError(str(e), 2) from e
+
+
+def answer_target(meta: dict, step: str | None) -> str:
+    """What an answer goes to: `plan` (the planner asked and no step exists yet) or `step` (re-run a step that asked)."""
+    if not meta.get("steps") and step is None and meta.get("status") == "needs_input":
+        return "plan"
+    return "step"
+
+
+WAITING_FOR_YOU = ("awaiting_approval", "needs_input")
+
+
+def waiting_step(meta: dict, statuses: tuple[str, ...] = WAITING_FOR_YOU) -> str:
+    """The id of the one step that is waiting for you, or a ServiceError that says what to do."""
+    waiting = [sid for sid, st in (meta.get("steps") or {}).items() if st.get("status") in statuses]
+    if len(waiting) == 1:
+        return waiting[0]
+    if not waiting:
+        raise ServiceError("no step is waiting for you.", 2)
+    raise ServiceError(f"more than one step is waiting ({', '.join(waiting)}); name one, e.g. --step {waiting[0]}.", 2)
+
+
+RUN_ROLES = ("planner", "builder", "reviewer")  # the roles a run calls, in the order it calls them
+RUN_TOKENS_LOW, RUN_TOKENS_HIGH = 150_000, 300_000  # a rough guide for a small task, shown before a run is started
+
+
+@dataclass(frozen=True)
+class RunPreview:
+    roles: tuple[tuple[str, str], ...]  # (role, the model it will use first)
+    tokens_low: int
+    tokens_high: int
+
+
+def run_preview(cfg: Config) -> RunPreview:
+    """Who will do what, and roughly how much plan quota it uses, so a run is never started blind."""
+    roles = tuple((r, cfg.roles[r][0].label) for r in RUN_ROLES if cfg.roles.get(r))
+    review_off = getattr(cfg, "review", "on") == "off"
+    return RunPreview(tuple(x for x in roles if not (review_off and x[0] == "reviewer")), RUN_TOKENS_LOW, RUN_TOKENS_HIGH)
