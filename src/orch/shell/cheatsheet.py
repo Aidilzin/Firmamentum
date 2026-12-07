@@ -21,6 +21,13 @@ KEYS: list[tuple[str, str]] = [
     ("?", "this list, on an empty line"),
 ]
 
+DURING_A_RUN: list[tuple[str, str]] = [
+    ("During a run", ""),
+    ("Esc", "stop the run (empty line); /stop does the same. Finished steps are kept"),
+    ("Ctrl-C", "once: stop; twice: stop now; three times: leave at once"),
+    ("/exit, Ctrl-D", "ask first, then stop the run and leave"),
+]
+
 
 def cheat_sheet(theme: Theme, extra: list[tuple[str, str]] | None = None) -> Table:
     """Two columns, key and what it does; rich wraps the second one at the console width."""
@@ -28,6 +35,6 @@ def cheat_sheet(theme: Theme, extra: list[tuple[str, str]] | None = None) -> Tab
     grid.add_column(no_wrap=True)
     grid.add_column()
     key, dim = theme.style("laplace", bold=True), theme.style("text")
-    for k, what in [*KEYS, *(extra or [])]:
+    for k, what in [*KEYS, *DURING_A_RUN, *(extra or [])]:
         grid.add_row(Text(k, style=key), Text(what, style=dim))
     return grid

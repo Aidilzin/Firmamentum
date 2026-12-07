@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Callable
 
 from prompt_toolkit.application import create_app_session
@@ -14,11 +15,12 @@ from .complete import OrchCompleter
 from .cheatsheet import cheat_sheet
 from .console import ShellConsole
 from .dispatch import dispatch
-from .inputbox import InputBox
+from .inputbox import InputBox, LeaveNow
 from . import resume as resume_mod
 from .parse import parse_line
 from .registry import REGISTRY
 from .state import ShellSession
+from ..adapters import process
 from .controller import RunController
 from .title import title_state, title_text
 from .toolbar import short_run_id
@@ -26,6 +28,7 @@ from .types import Confirm
 from .welcome import welcome_card, welcome_data
 
 MAX_HISTORY = 5000
+LEAVE_WAIT_S = 30.0  # how long leaving waits for a stopping run to write its step back
 
 
 class CappedFileHistory(FileHistory):
@@ -154,6 +157,36 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             return answer
 
         shell.choose = choose
+        box.job_active = lambda: controller.active
+        box.on_stop = controller.stop
+        box.on_interrupt = controller.press
+
+        def confirm_leave() -> bool:
+            """Leaving while a run works asks first; Yes stops the run (its finished steps are kept) and waits for it to end."""
+            if not controller.active:
+                return True
+            if not confirm("A run is working. Stop it and leave?"):
+                return False
+            controller.stop()
+            end = time.monotonic() + LEAVE_WAIT_S
+            while controller.active and time.monotonic() < end:
+                controller.wait(0.1)
+                controller.pump()
+                console.flush()
+            if controller.active:
+                console.line("The run is still stopping. It will show as `executing (stale)`; /resume continues it.", "warning")
+            return True
+
+        def leave_now() -> None:
+            """The third Ctrl-C: kill every child process tree, give the worker a moment to write the step back, and go."""
+            killed = process.kill_all_live()
+            controller.wait(5.0)
+            controller.pump()
+            console.flush()
+            console.line("Left at once" + (f" ({killed} process tree{'s' if killed != 1 else ''} killed)" if killed else "") +
+                         ". /resume continues the run; if a sandbox container is left, `docker ps` shows it.", "warning")  # fmt: skip
+
+        exit_code = 0
 
         while True:
             controller.pump()  # a job that worked while a command ran: show it before the next box opens
@@ -163,15 +196,25 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
                 text = _read(box)
             except KeyboardInterrupt:  # Ctrl-C clears the line
                 continue
-            except EOFError:  # Ctrl-D
+            except LeaveNow:  # the third Ctrl-C during a run
+                leave_now()
+                exit_code = 130
                 break
+            except EOFError:  # Ctrl-D
+                if confirm_leave():
+                    break
+                continue
             if text.strip():
                 commands += 1
                 console.echo(text)
             try:
-                if not handle_line(shell, text, console, confirm):
+                if not handle_line(shell, text, console, confirm) and confirm_leave():
                     break
             except KeyboardInterrupt:
+                if controller.active and controller.press() >= 3:  # a command was running when Ctrl-C came
+                    leave_now()
+                    exit_code = 130
+                    break
                 console.line("interrupted", "warning")
             console.flush()
             shell.invalidate()  # a command may have changed the run, the tokens or the cooldowns
@@ -181,4 +224,4 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             console.clear_title()
         shell.close_transcript()  # before the closing line, which is not part of the session
         console.line(farewell_text(shell, commands), "dim")  # one quiet line instead of clearing the screen
-    return 0
+    return exit_code
