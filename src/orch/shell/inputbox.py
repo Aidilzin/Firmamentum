@@ -213,6 +213,7 @@ class InputBox:
         control = BufferControl(
             buffer,
             search_buffer_control=None if plain else search.control,
+            preview_search=not plain,  # off by default in prompt_toolkit: without it the box keeps showing the old text while you search
             input_processors=[
                 BeforeInput(lambda: self._prompt(mark)),
                 AppendAutoSuggestion(),
