@@ -30,7 +30,7 @@ def dispatch(shell: ShellSession, parsed: Parsed, console: ShellConsole, confirm
         console.line(parsed.message, "warning")
         return True
     if isinstance(parsed, Task):
-        console.line("A task typed without a slash will ask before it runs; that comes in a later step. /help lists the commands.", "warning")
+        runcmds.task(shell, parsed.text, console)
         return True
     handler = COMMAND_HANDLERS.get(parsed.name)
     if handler is None:

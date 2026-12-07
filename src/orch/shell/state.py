@@ -55,6 +55,7 @@ class ShellSession:
         self._warned_light = False
         self.transcript: Transcript | None = None
         self._recorded_run: str | None = None
+        self.choose: Callable[[str], str] = lambda question: ""  # a multiple-choice question; the loop sets the real one
         self.get_adapter = default_get_adapter  # name -> AgentAdapter; a test injects a fake (run_shell(get_adapter=...))
         self.controller = None  # the run controller (set by the loop); `activity` below is what it shows
         self.activity: Activity | None = None  # set by the run controller while a run works; shown in the status row
