@@ -218,3 +218,89 @@ def test_a_run_that_waits_for_you_ends_with_the_stop_panel_and_the_next_command(
     run_line(r, "/run add a dependency")
     settle(r)
     assert "awaiting_approval" in r.said and "/approve" in r.said
+
+
+# ---- /merge, /ask, /sandbox test ----
+
+
+def merge_result(outcome, **kw):
+    base = dict(outcome=outcome, branch="orch/r1", target="main", sha="abcdef123456", target_sha="0123456789ab", tests_detail="3 passed", tests_file=None)
+    return SimpleNamespace(**{**base, **kw})
+
+
+def merge_rig(tmp_path, monkeypatch, result):
+    r = mk(tmp_path, top=CFG_TOP)
+    make_run(tmp_path, status="done", steps={"s1": {"status": "done"}})
+    r.shell.run_id = r.shell.newest_run()
+    calls = []
+    monkeypatch.setattr(services, "merge", lambda target, run_dir, **kw: calls.append((run_dir.name, kw)) or result)
+    return r, calls
+
+
+def test_merge_asks_with_default_no_and_n_merges_nothing(tmp_path, monkeypatch):
+    r, calls = merge_rig(tmp_path, monkeypatch, merge_result("merged"))
+    run_line(r, "/merge", answer=False)
+    assert r.asked == ["Merge into the current branch if the tests pass? Never pushes."] and calls == [] and not r.shell.controller.active
+
+
+def test_merge_pass_and_fail_lines_are_the_ones_the_one_shot_command_prints(tmp_path, monkeypatch):
+    from orch import report
+
+    for outcome, extra in [("merged", {}), ("tests_failed", {"tests_detail": "1 failed", "tests_file": "C:/out.txt"}), ("cancelled", {}), ("cannot_run", {"tests_detail": "no docker"})]:
+        res = merge_result(outcome, **extra)
+        r, calls = merge_rig(tmp_path / outcome, monkeypatch, res) if (tmp_path / outcome).mkdir() is None else None
+        run_line(r, "/merge --allow-main")
+        settle(r)
+        expected = [text for text, _ in report.merge_lines(res, calls[0][0], True)]
+        assert all(text in r.said for text in expected), outcome
+        assert calls[0][1]["allow_main"] is True
+        if outcome in ("merged", "tests_failed"):
+            check(f"merge_{'pass' if outcome == 'merged' else 'failed'}_shell", r.said, tmp_path)
+
+
+def test_merge_refused_by_the_service_is_one_error_line(tmp_path, monkeypatch):
+    r, _ = merge_rig(tmp_path, monkeypatch, None)
+    monkeypatch.setattr(services, "merge", lambda *a, **kw: (_ for _ in ()).throw(services.ServiceError("the run has no branch yet")))
+    run_line(r, "/merge")
+    settle(r)
+    assert "Error: the run has no branch yet" in r.said
+
+
+def test_ask_sends_the_prompt_to_the_named_agent_after_a_question(tmp_path):
+    from orch.adapters.fake import FakeAdapter
+
+    r = mk(tmp_path)
+    fake = FakeAdapter(text="PONG")
+    r.shell.get_adapter = lambda name: fake
+    run_line(r, "/ask --agent claude --model sonnet Reply PONG", answer=False)
+    assert fake.requests == [] and r.asked == ["This makes one call and uses plan quota."]
+    run_line(r, "/ask --agent claude --model sonnet Reply PONG")
+    settle(r)
+    assert [(q.prompt, q.model) for q in fake.requests] == [("Reply PONG", "sonnet")]
+    assert "PONG" in r.said and "[claude | sonnet" in r.said
+    check("ask_shell", r.said, tmp_path)
+
+
+def test_ask_needs_an_agent(tmp_path):
+    r = mk(tmp_path)
+    run_line(r, "/ask Reply PONG")
+    assert r.asked == [] and "Usage: /ask --agent" in r.said
+
+
+def test_sandbox_test_runs_as_a_job_and_prints_the_output_and_the_verdict(tmp_path, monkeypatch):
+    r = mk(tmp_path, top=CFG_TOP)
+    res = SimpleNamespace(run=SimpleNamespace(stdout="3 passed in 0.1s\n", stderr=""), blocked=[], message="Sandbox tests PASS (exit 0)", verdict="pass", exit_code=0)
+    calls = []
+    monkeypatch.setattr(services, "sandbox_test", lambda target, cfg, **kw: calls.append(kw) or res)
+    run_line(r, "/sandbox test --timeout 30 --retest")
+    settle(r)
+    assert r.asked == [] and calls[0]["timeout_s"] == 30 and calls[0]["retest"] is True and calls[0]["probe"] is False
+    assert "3 passed" in r.said and "Sandbox tests PASS" in r.said
+    check("sandbox_test_shell", r.said, tmp_path)
+
+
+def test_sandbox_test_refusal_is_an_error_line(tmp_path):
+    r = mk(tmp_path, repo_options={"sandbox": "off"})
+    run_line(r, "/sandbox test")
+    settle(r)
+    assert "sandbox: off" in r.said

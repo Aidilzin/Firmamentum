@@ -267,7 +267,10 @@ def test_sandbox_check_uses_the_same_service_as_the_one_shot_command(tmp_path):
     r.run("/sandbox check")
     assert "WARNING" in r.said and "Nothing to check" in r.said
     r.run("/sandbox test")
-    assert "not built into the shell yet" in r.said
+    while r.shell.controller.active:  # a job: the refusal arrives from the worker
+        r.shell.controller.wait(0.05)
+        r.shell.controller.pump()
+    assert "sandbox: off" in r.said  # a repo without a sandbox has nothing to test there; the refusal comes from the service
     r.run("/sandbox fix")
     assert "say /sandbox check or /sandbox test" in r.said
     r.run("/sandbox")
