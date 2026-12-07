@@ -36,7 +36,10 @@ def test_exit_leaves_and_everything_else_stays(tmp_path):
     assert r.run("/help") is True and r.run("") is True and r.run("/nope") is True
 
 
-def test_a_command_not_built_yet_says_so_and_asks_nothing(tmp_path):
+def test_a_command_without_a_handler_says_so_and_asks_nothing(tmp_path, monkeypatch):
+    from orch.shell.dispatch import COMMAND_HANDLERS
+
+    monkeypatch.delitem(COMMAND_HANDLERS, "run")
     r = rig(tmp_path)
     r.run("/run fix it")
     assert "not built into the shell yet" in r.said and r.asked == []

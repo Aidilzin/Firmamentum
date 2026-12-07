@@ -16,7 +16,7 @@ PHASE_WORD = {"builder": "building", "reviewer": "reviewing", "repair": "repairi
 
 @dataclass(frozen=True)
 class Line:
-    kind: str  # line | demon
+    kind: str  # line | demon | private (shown, not recorded)
     text: str
     attr: str | None = None  # a palette attribute for a `line`
     role: str | None = None  # the demon of a `demon` line
@@ -55,6 +55,8 @@ def event_lines(event: ev.RunEvent, seen: set[str]) -> list[Line]:
     """The lines an event adds to the screen. `seen` is the set of demons already named (the first mention shows the role)."""
     if isinstance(event, ev.Note):
         return [Line("line", demonize(event.text, seen), "dim")]
+    if isinstance(event, ev.Show):
+        return [Line("private" if event.private else "line", event.text)] if event.text else []
     if isinstance(event, ev.StepStarted):
         resumed = f" (continuing at {event.phase})" if event.phase and event.phase != "build" else ""
         return [Line("line", f"{event.step_id}: {event.title}{resumed}", "dim")]

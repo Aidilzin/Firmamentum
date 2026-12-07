@@ -188,4 +188,10 @@ def _forget(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: C
 SESSION_COMMANDS: dict[str, Handler] = {
     "exit": _exit, "help": _help, "repo": _repo, "use": _use, "model": _model, "theme": _theme, "ascii": _ascii, "clear": _clear, "forget": _forget,
 }  # fmt: skip
-COMMAND_HANDLERS: dict[str, Handler] = {**SESSION_COMMANDS, **QUICK_COMMANDS}
+from . import runcmds  # noqa: E402 - after the handlers it shares types with
+
+RUN_COMMANDS: dict[str, Handler] = {
+    "run": runcmds.run_cmd, "plan": runcmds.plan_cmd, "exec": runcmds.exec_cmd, "resume": runcmds.resume_cmd,
+    "approve": runcmds.approve_cmd, "answer": runcmds.answer_cmd, "reject": runcmds.reject_cmd,
+}  # fmt: skip
+COMMAND_HANDLERS: dict[str, Handler] = {**SESSION_COMMANDS, **QUICK_COMMANDS, **RUN_COMMANDS}

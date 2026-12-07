@@ -40,6 +40,11 @@ class JobContext:
         self._seq += 1
         self.buf.emit(ev.Note(-self._seq, "", {}, message))
 
+    def show(self, text: str, *, private: bool = False, run_id: str = "") -> None:
+        """Text for the screen (a plan, a reply), in order with the events. `run_id` makes that run the shell's current one."""
+        self._seq += 1
+        self.buf.emit(ev.Show(-self._seq, run_id, {}, text, private, run_id))
+
     def attach(self, executor) -> None:
         """The executor of this job: `cancel` and `interrupt` act on it."""
         self.executor = executor
@@ -130,6 +135,8 @@ class RunController:
         return printed
 
     def _apply(self, event: ev.RunEvent) -> int:
+        if isinstance(event, ev.Show) and event.run_id_set:
+            self.shell.run_id = event.run_id_set
         if event.meta:
             self.latest = event.meta
         new = progress_for(event, self.progress)
@@ -156,6 +163,9 @@ class RunController:
     def _print(self, line: Line) -> None:
         if line.kind == "demon" and line.role:
             self.console.demon(line.role, line.text)
+        elif line.kind == "private":
+            with self.console.private("[text not recorded]"):
+                self.console.line(line.text)
         else:
             self.console.line(line.text, line.attr)
 

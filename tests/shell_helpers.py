@@ -21,6 +21,7 @@ from orch.config import default_config_path
 from orch.session import Session
 from orch.shell import run_shell
 from orch.shell.console import ShellConsole
+from orch.shell.controller import RunController
 from orch.shell.dispatch import dispatch
 from orch.shell.parse import parse_line
 from orch.shell.registry import REGISTRY
@@ -38,7 +39,7 @@ def no_real_cli(monkeypatch):
     monkeypatch.setattr(antigravity, "run_process", boom)
 
 
-def make_config(tmp_path, repos: dict[str, str] | None = None, repo_options: dict | None = None, ui: dict | None = None):
+def make_config(tmp_path, repos: dict[str, str] | None = None, repo_options: dict | None = None, ui: dict | None = None, top: dict | None = None):
     """A config.yaml in tmp_path; `repos` maps a name to a folder name made under tmp_path."""
     data = yaml.safe_load((default_config_path().parent / "config.yaml").read_text(encoding="utf-8"))
     repos = {"demo": "proj"} if repos is None else repos
@@ -48,19 +49,20 @@ def make_config(tmp_path, repos: dict[str, str] | None = None, repo_options: dic
         data["repos"][name] = {"path": folder, "test_command": "pytest -q", **(repo_options or {})}
     if ui:
         data["ui"] = {**data.get("ui", {}), **ui}
+    data.update(top or {})  # top-level keys such as `review: off`
     f = tmp_path / "config.yaml"
     f.write_text(yaml.safe_dump(data), encoding="utf-8")
     return f
 
 
-def make_session(tmp_path, repos: dict[str, str] | None = None, cwd=None, repo_options: dict | None = None, ui: dict | None = None, **kw) -> Session:
-    cfg = make_config(tmp_path, repos, repo_options, ui)
+def make_session(tmp_path, repos: dict[str, str] | None = None, cwd=None, repo_options: dict | None = None, ui: dict | None = None, top: dict | None = None, **kw) -> Session:
+    cfg = make_config(tmp_path, repos, repo_options, ui, top)
     kw.setdefault("env", {"NO_COLOR": "1"})  # plain text, so a test can compare what was printed
     return Session(config_path=cfg, cwd=cwd or tmp_path, db_path=tmp_path / "usage.db", ascii_=True, **kw)
 
 
 def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool = False, echoes: list[str] | None = None,
-          farewell: list[str] | None = None, clear=None, detect=None, continue_session=False, titles: list[str] | None = None) -> list[str]:  # fmt: skip
+          farewell: list[str] | None = None, clear=None, detect=None, continue_session=False, titles: list[str] | None = None, get_adapter=None) -> list[str]:  # fmt: skip
     """Type `keys` (use \r for Enter) into the shell; returns what it wrote, one string per console print. The echoed
     input lines are not in it; pass a list as `echoes` to get them. The closing `orch closed ...` line is not in it either
     (pass `farewell` to get it); `clear` is what the shell calls to clear the screen at launch.
@@ -79,7 +81,7 @@ def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool
         feeder = threading.Thread(target=feed, daemon=True)
         feeder.start()
         sink = echoes if echoes is not None else []
-        run_shell(session, input=pipe, output=DummyOutput(), write=said.append, show_home=show_home, echo_write=sink.append, clear=clear, detect=detect, continue_session=continue_session, title_write=titles.append if titles is not None else None)
+        run_shell(session, input=pipe, output=DummyOutput(), write=said.append, show_home=show_home, echo_write=sink.append, clear=clear, detect=detect, continue_session=continue_session, title_write=titles.append if titles is not None else None, get_adapter=get_adapter)
         feeder.join(timeout=5)
     if said and said[-1].startswith("orch closed"):
         last = said.pop()
@@ -110,6 +112,7 @@ class Rig:
         self.answer = False  # what a [y/N] question gets
         self.shell = ShellSession(session)
         self.console = ShellConsole(lambda: session.theme, write=self.out.append, width=400, clear=self._clear)
+        self.shell.controller = RunController(self.console, self.shell)
 
     def _clear(self):
         self.cleared += 1

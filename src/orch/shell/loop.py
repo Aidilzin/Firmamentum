@@ -98,8 +98,10 @@ def farewell_text(shell: ShellSession, commands: int) -> str:
 def run_shell(session: Session, *, input=None, output=None, write: Callable[[str], None] | None = None, show_home: bool = True,
               echo_write: Callable[[str], None] | None = None, clear: Callable[[], None] | None = None,
               detect: Callable[[], str | None] | None = None, continue_session: bool = False,
-              title_write: Callable[[str], None] | None = None) -> int:  # fmt: skip
+              title_write: Callable[[str], None] | None = None, get_adapter: Callable[[str], object] | None = None) -> int:  # fmt: skip
     shell = ShellSession(session)
+    if get_adapter is not None:
+        shell.get_adapter = get_adapter
     if detect is None and input is None and output is None and termbg.usable(session.env):
         detect = termbg.detect_background  # the real terminal: ask it (tests inject `input` and never ask)
     if detect is not None:

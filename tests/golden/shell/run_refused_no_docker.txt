@@ -1,0 +1,1 @@
+Error: Docker is not running (the Docker engine is not running). Start Docker Desktop and retry, or set `sandbox: off` for repo demo in config.yaml (tests then run on this machine with your rights). Nothing was run.

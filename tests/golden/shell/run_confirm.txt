@@ -1,0 +1,2 @@
+Laplace (opus) plans, Maxwell (sonnet) builds. About 150k to 300k tokens.
+Not run. Nothing was spent.
