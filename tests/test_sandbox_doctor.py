@@ -122,59 +122,76 @@ def with_runs(tmp_path, statuses):
     return ids
 
 
-def run_with_boxes(tmp_path, boxes, **over):
-    """doctor with a fake engine and `boxes` = [(id, run label, docker status)]."""
-    found = [sandbox.Container(*b) for b in boxes]
+def run_with_boxes(tmp_path, sim, boxes, alive=(), **over):
+    """doctor over the fake engine holding `boxes` = [(run label, status, pid)]; `alive` are the pids that exist. Returns the checks."""
+    for label, status, pid in boxes:
+        sim.plant(label, status, pid=pid)
     cfg = _cfg_file(tmp_path, repos={"demo": DOCKER_REPO})
-    return doctor.run_checks(ctx_for(tmp_path, config_path=cfg, docker=Engine(), containers=lambda: found, **over))
+    return doctor.run_checks(ctx_for(tmp_path, config_path=cfg, docker=Engine(), pid_alive=lambda p: p in alive, **over))
 
 
 def orphan_rows(checks):
-    return {n: c for n, c in by_name(checks).items() if n.startswith("sandbox containers")}
+    return {n: c for n, c in by_name(checks).items() if n.startswith("sandbox container")}
 
 
-def test_no_containers_no_rows(tmp_path):
-    assert orphan_rows(run_with_boxes(tmp_path, [])) == {}
+def test_no_containers_no_rows(tmp_path, fake_docker):
+    assert orphan_rows(run_with_boxes(tmp_path, fake_docker, [])) == {}
 
 
-def test_a_container_of_a_finished_or_failed_run_is_a_warning_with_the_exact_fix(tmp_path):
+def test_a_container_of_a_finished_or_failed_run_is_removed_one_row_each(tmp_path, fake_docker):
     ids = with_runs(tmp_path, ["done", "failed", "paused"])
-    boxes = [("aaaaaaaaaaaa", ids["done"], "Exited (0) 2 hours ago"), ("bbbbbbbbbbbb", ids["failed"], "Up 3 minutes"),
-             ("cccccccccccc", ids["failed"], "Exited (1) 1 hour ago"), ("dddddddddddd", ids["paused"], "Up 9 minutes")]  # fmt: skip
-    rows = orphan_rows(run_with_boxes(tmp_path, boxes))
-    assert len(rows) == 3
-    done = rows[f"sandbox containers {ids['done']}"]
-    assert done.level == doctor.WARN and "the run is done" in done.detail and done.fix == "if nothing is running: docker rm -f aaaaaaaaaaaa"
-    failed = rows[f"sandbox containers {ids['failed']}"]
-    assert "2 left over" in failed.detail and failed.fix.endswith("docker rm -f bbbbbbbbbbbb cccccccccccc")
-    assert "the run is paused" in rows[f"sandbox containers {ids['paused']}"].detail
+    rows = orphan_rows(run_with_boxes(tmp_path, fake_docker, [(ids["done"], "exited", 4242), (ids["failed"], "running", 4242),
+                                                              (ids["failed"], "exited", 4242), (ids["paused"], "running", "")], alive=(4242,)))  # fmt: skip
+    assert len(rows) == 4 and all(r.level == doctor.OK and r.detail.startswith("removed;") for r in rows.values())
+    assert any("the run is done" in r.detail for r in rows.values()) and any("the run is paused" in r.detail for r in rows.values())
+    assert fake_docker.boxes == {}  # all four are gone from the engine
 
 
-def test_an_unknown_run_is_a_warning(tmp_path):
-    rows = orphan_rows(run_with_boxes(tmp_path, [("eeeeeeeeeeee", "20200101T000000Z-gone", "Up 1 hour")]))
-    (row,) = rows.values()
-    assert row.level == doctor.WARN and "no run with this id" in row.detail
+def test_an_unknown_run_is_removed(tmp_path, fake_docker):
+    (row,) = orphan_rows(run_with_boxes(tmp_path, fake_docker, [("20200101T000000Z-gone", "running", "")])).values()
+    assert row.level == doctor.OK and "no run with this id" in row.detail and fake_docker.boxes == {}
 
 
-def test_an_executing_run_with_no_process_is_stale_and_warns(tmp_path):
+def test_an_executing_run_with_no_process_is_stale_and_removed(tmp_path, fake_docker):
     ids = with_runs(tmp_path, ["executing"])
-    (row,) = orphan_rows(run_with_boxes(tmp_path, [("ffffffffffff", ids["executing"], "Up 1 hour")])).values()
-    assert row.level == doctor.WARN and "died mid-step" in row.detail
+    (row,) = orphan_rows(run_with_boxes(tmp_path, fake_docker, [(ids["executing"], "running", 4242)], alive=(4242,))).values()
+    assert "died mid-step" in row.detail and fake_docker.boxes == {}
 
 
-def test_an_executing_run_with_a_live_lock_is_not_a_warning(tmp_path):
+def test_an_executing_run_with_a_live_lock_keeps_its_container(tmp_path, fake_docker):
     ids = with_runs(tmp_path, ["executing"])
     lock = runlock.acquire(tmp_path / "repo" / ".orch" / "runs" / ids["executing"])
     try:
-        assert orphan_rows(run_with_boxes(tmp_path, [("ffffffffffff", ids["executing"], "Up 1 hour")])) == {}
+        assert orphan_rows(run_with_boxes(tmp_path, fake_docker, [(ids["executing"], "running", 4242)], alive=(4242,))) == {}
+        assert len(fake_docker.boxes) == 1
     finally:
         lock.release()
 
 
-def test_a_manual_test_container_is_reported_with_the_note(tmp_path):
-    (row,) = orphan_rows(run_with_boxes(tmp_path, [("999999999999", "manual-ab12cd34", "Up 5 seconds")])).values()
-    assert row.level == doctor.WARN and "orch sandbox test" in row.detail and "may still be running" in row.detail
-    assert row.fix == "if nothing is running: docker rm -f 999999999999"
+def test_a_container_whose_orch_process_is_gone_is_removed_even_if_the_run_looks_live(tmp_path, fake_docker):
+    ids = with_runs(tmp_path, ["executing"])
+    lock = runlock.acquire(tmp_path / "repo" / ".orch" / "runs" / ids["executing"])  # the run was resumed elsewhere
+    try:
+        (row,) = orphan_rows(run_with_boxes(tmp_path, fake_docker, [(ids["executing"], "running", 99999)])).values()
+        assert "pid 99999) is gone" in row.detail and fake_docker.boxes == {}
+    finally:
+        lock.release()
+
+
+def test_a_manual_test_container_goes_only_when_its_process_is_gone(tmp_path, fake_docker):
+    rows = orphan_rows(run_with_boxes(tmp_path, fake_docker, [("manual-ab12cd34", "running", 777), ("manual-ee00ff11", "running", "")], alive=(777,)))
+    assert len(rows) == 2 and all(r.level == doctor.WARN and "may still be running" in r.detail for r in rows.values())
+    assert len(fake_docker.boxes) == 2  # a test may still be running: nothing removed
+    gone = orphan_rows(run_with_boxes(tmp_path, fake_docker, [], alive=()))  # now pid 777 is dead too
+    assert len(fake_docker.boxes) == 1 and any("is gone" in r.detail for r in gone.values())
+
+
+def test_a_removal_the_engine_refuses_is_a_warning_with_the_command(tmp_path, fake_docker):
+    from orch.adapters.process import ProcessOutput
+
+    fake_docker.fail["rm"] = ProcessOutput(stderr="denied", returncode=1)
+    (row,) = orphan_rows(run_with_boxes(tmp_path, fake_docker, [("20200101T000000Z-gone", "running", "")])).values()
+    assert row.level == doctor.WARN and row.fix.startswith("docker rm -f ") and len(fake_docker.boxes) == 1
 
 
 def test_no_container_row_when_the_engine_is_down_or_cannot_list(tmp_path):
@@ -186,14 +203,6 @@ def test_no_container_row_when_the_engine_is_down_or_cannot_list(tmp_path):
     assert orphan_rows(doctor.run_checks(ctx_for(tmp_path, config_path=cfg, docker=Engine(DOWN), containers=lambda: [
         sandbox.Container("aaaaaaaaaaaa", "x", "Up")]))) == {}  # fmt: skip
     assert orphan_rows(doctor.run_checks(ctx_for(tmp_path, config_path=cfg, docker=Engine(), containers=boom))) == {}
-
-
-def test_doctor_only_lists_it_never_removes(tmp_path, fake_docker):
-    fake_docker.plant("manual-ab12cd34")
-    cfg = _cfg_file(tmp_path, repos={"demo": DOCKER_REPO})
-    checks = doctor.run_checks(ctx_for(tmp_path, config_path=cfg, docker=Engine()))  # the real list_containers on the fake engine
-    assert len(orphan_rows(checks)) == 1
-    assert "rm" not in fake_docker.verbs() and len(fake_docker.boxes) == 1
 
 
 # ---------- git version (orch merge needs `git merge-tree --write-tree`) ----------

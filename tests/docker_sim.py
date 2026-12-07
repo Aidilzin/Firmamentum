@@ -22,6 +22,17 @@ class Box:
     exit_code: int = 0
     oom: bool = False
     error: str = ""
+    pid: str = ""  # the orch.pid label
+
+
+def _labels(argv: list[str]) -> dict[str, str]:
+    """Every `--label k=v` of a `docker run`."""
+    out = {}
+    for i, a in enumerate(argv[:-1]):
+        if a == "--label":
+            k, _, v = argv[i + 1].partition("=")
+            out[k] = v
+    return out
 
 
 def _after(argv: list[str], flag: str) -> str | None:
@@ -41,9 +52,9 @@ class DockerSim:
         self._n = 0
 
     # -- helpers for tests --
-    def plant(self, label: str, status: str = "running", name: str | None = None) -> Box:
+    def plant(self, label: str, status: str = "running", name: str | None = None, pid: int | str = "") -> Box:
         self._n += 1
-        box = Box(f"{self._n:012x}", name or f"orch-{label}-planted{self._n}", label, status)
+        box = Box(f"{self._n:012x}", name or f"orch-{label}-planted{self._n}", label, status, pid=str(pid))
         self.boxes[box.name] = box
         return box
 
@@ -64,10 +75,11 @@ class DockerSim:
         (self.prewarms if prewarm else self.runs).append({"argv": list(argv), "inner": list(inner), "src": src, "env": env})
         if self.on_call:
             self.on_call(argv)
-        label = (_after(argv, "--label") or "").removeprefix("orch.run=")
+        labels = _labels(argv)
+        label = labels.get("orch.run", "")
         name = _after(argv, "--name") or f"anon-{len(self.runs)}"
         self._n += 1
-        box = self.boxes[name] = Box(f"{self._n:012x}", name, label)
+        box = self.boxes[name] = Box(f"{self._n:012x}", name, label, pid=labels.get("orch.pid", ""))
         if prewarm:  # never consumes `script`, never runs on the host; `prewarm_script` overrides it
             if self.prewarm_script:
                 return self.prewarm_script.pop(0)(self, box, argv)
@@ -98,10 +110,13 @@ class DockerSim:
                 pick = lambda b: flt.removeprefix("name=") in b.name  # noqa: E731
             else:
                 label = flt.removeprefix("label=")
-                pick = lambda b: b.label == label.removeprefix("orch.run=") if "=" in label else True  # noqa: E731
+                if label.startswith("orch.pid="):
+                    pick = lambda b: b.pid == label.removeprefix("orch.pid=")  # noqa: E731
+                else:
+                    pick = lambda b: b.label == label.removeprefix("orch.run=") if "=" in label else True  # noqa: E731
             hits = [b for b in self.boxes.values() if (want_all or b.status == "running") and pick(b)]
             if "--format" in argv:
-                return ProcessOutput(stdout="".join(f"{b.id}|{b.label}|{_status_text(b)}\n" for b in hits), returncode=0)
+                return ProcessOutput(stdout="".join(f"{b.id}|{b.label}|{_status_text(b)}|{b.pid}\n" for b in hits), returncode=0)
             return ProcessOutput(stdout="".join(b.id + "\n" for b in hits), returncode=0)
         if verb == "rm":
             ids = [a for a in argv[2:] if not a.startswith("-")]
