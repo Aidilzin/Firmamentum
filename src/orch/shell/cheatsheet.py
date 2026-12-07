@@ -26,6 +26,8 @@ DURING_A_RUN: list[tuple[str, str]] = [
     ("Esc", "stop the run (empty line); /stop does the same. Finished steps are kept"),
     ("Ctrl-C", "once: stop; twice: stop now; three times: leave at once"),
     ("/exit, Ctrl-D", "ask first, then stop the run and leave"),
+    ("Typed lines", "some run at once, /approve and the like wait, the rest queue"),
+    ("Up", "on an empty line, takes the newest queued line back"),
 ]
 
 

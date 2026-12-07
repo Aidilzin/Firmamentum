@@ -83,6 +83,7 @@ class RunController:
     _seen: set[str] = field(default_factory=set, repr=False)
     _started_at: float = 0.0
     _initial_role: str = "builder"
+    serial: int = 0  # counts the jobs started; lets the loop say a thing once per job
     queue: list[str] = field(default_factory=list)  # typed lines waiting for the job to end
 
     # ---- state ----
@@ -99,6 +100,7 @@ class RunController:
         if self.job is not None:
             raise BusyError("a run is active: /status shows it, /stop stops it.")
         self.job, self.latest, self.progress, self.presses = job, None, None, 0
+        self.serial += 1
         self.stopped_by_you, self.last_error = False, None
         self._seen = set()
         self._ended = threading.Event()
@@ -204,6 +206,25 @@ class RunController:
         if self._ctx is not None and self._ctx.executor is not None:
             self._ctx.executor.stop_now()  # from this thread it only sets the event; the worker's own poll does the rest
         return True
+
+    def enqueue(self, text: str) -> int:
+        """A line typed while the job works: it runs, with its own question, when the job has ended. Returns its place."""
+        self.queue.append(text)
+        self._refresh_activity()
+        return len(self.queue)
+
+    def pop_last(self) -> str | None:
+        """Up on an empty line: take the newest queued line back into the box."""
+        if not self.queue:
+            return None
+        text = self.queue.pop()
+        self._refresh_activity()
+        return text
+
+    @property
+    def drain_ready(self) -> bool:
+        """Lines are waiting, nothing works, and you did not stop the last job."""
+        return bool(self.queue) and not self.active and not self.stopped_by_you
 
     def stop(self) -> bool:
         """Esc or /stop: the same as a first Ctrl-C. False when nothing is running."""

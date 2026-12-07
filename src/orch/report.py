@@ -23,7 +23,12 @@ def local(dt: datetime) -> str:
 
 def status_lines(run_dir: Path, repo_name: str | None = None, next_line: Callable[[NextAction], str] = str) -> list[str]:
     """The step table of `orch status`: status, tokens, test result, commit, then what the human should do next."""
-    meta = load_meta(run_dir)
+    return status_lines_from_meta(load_meta(run_dir), run_dir, repo_name, next_line)
+
+
+def status_lines_from_meta(meta, run_dir: Path, repo_name: str | None = None, next_line: Callable[[NextAction], str] = str) -> list[str]:
+    """The same table from a meta the caller already has (the shell shows a running run from the controller's last snapshot, so
+    it never reads a meta.json that is being written)."""
     total_time = duration(meta.get("started_at"), meta.get("ended_at"))
     shown = f"{meta.get('status')} (stale)" if is_stale(run_dir, meta) else meta.get("status")
     lines = [f"Run: {run_dir.name}  status: {shown}" + (f"  time: {fmt_elapsed(total_time)}" if total_time is not None else "")]
