@@ -33,7 +33,7 @@ class Activity:
     note: str = ""  # needs_you: what to do, e.g. "approve s2 · /approve"
 
 
-FULL_WIDTH, COMPACT_WIDTH = 100, 60  # at least this many columns: the full row, the compact one; fewer: the minimal one
+FULL_WIDTH, COMPACT_WIDTH = 99, 59  # the full row, the compact one, else the minimal one. prompt_toolkit on Windows reports one column less than the window has: a 100-column window is 99
 
 
 @dataclass(frozen=True)

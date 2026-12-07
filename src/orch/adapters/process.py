@@ -84,6 +84,25 @@ def kill_tree(proc: subprocess.Popen) -> None:
         pass
 
 
+_LIVE: set[subprocess.Popen] = set()  # every child `run_process` has started and not yet finished
+_LIVE_LOCK = threading.Lock()
+
+
+def live_count() -> int:
+    with _LIVE_LOCK:
+        return len(_LIVE)
+
+
+def kill_all_live() -> int:
+    """Kill the process tree of every child that is running now (claude, agy, a test run, the docker CLI, and anything they
+    started). For leaving the shell at once; the workers that own them see a killed child and end. Returns how many were killed."""
+    with _LIVE_LOCK:
+        procs = list(_LIVE)
+    for proc in procs:
+        kill_tree(proc)
+    return len(procs)
+
+
 def run_process(
     argv: list[str],
     *,
@@ -124,6 +143,8 @@ def run_process(
     except OSError as e:
         out.error = f"failed to spawn {argv[0]}: {e}"
         return out
+    with _LIVE_LOCK:
+        _LIVE.add(proc)
 
     try:
         # Binary pipes: encode stdin ourselves so Windows never turns LF into CRLF.
@@ -159,6 +180,9 @@ def run_process(
         except Exception:
             pass
         raise
+    finally:
+        with _LIVE_LOCK:
+            _LIVE.discard(proc)
     out.stdout = (stdout or b"").decode("utf-8", errors="replace")
     out.stderr = (stderr or b"").decode("utf-8", errors="replace")
     out.elapsed_ms = int((time.perf_counter() - t0) * 1000)

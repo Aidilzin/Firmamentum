@@ -1,4 +1,4 @@
-from orch.shell.cheatsheet import KEYS, cheat_sheet
+from orch.shell.cheatsheet import DURING_A_RUN, KEYS, cheat_sheet
 from orch.shell.console import ShellConsole
 from orch.theme import Theme
 from shell_golden import check
@@ -15,7 +15,7 @@ def test_the_sheet_names_every_key_the_box_handles():
     text = _print(100)
     for key in ("Enter", "Ctrl+J", "Ctrl+R", "Ctrl+G", "Esc", "Ctrl-C", "Ctrl-D", "Right", "Up / Down"):
         assert key in text, key
-    assert "Tab completes" in text and len(text.strip().splitlines()) == len(KEYS)
+    assert "Tab completes" in text and len(text.strip().splitlines()) == len(KEYS) + len(DURING_A_RUN)
 
 
 def test_cheatsheet_golden_80_and_50(tmp_path):

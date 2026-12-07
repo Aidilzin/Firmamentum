@@ -404,3 +404,14 @@ def task(shell: ShellSession, text: str, console: ShellConsole) -> None:
         start_plan_and_exec(shell, console, text, p, execute=False)
     else:
         console.line("Not run. Nothing was spent.", "dim")
+
+
+def stop_cmd(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Confirm) -> bool:
+    """/stop: the same as Esc. The finished steps are kept; /resume continues."""
+    c = shell.controller
+    if c is None or not c.active:
+        console.line("No run is active.", "dim")
+    else:
+        c.stop()
+        console.line("Stopping: the current step is saved and /resume continues it. Ctrl-C again stops now.", "warning")
+    return True

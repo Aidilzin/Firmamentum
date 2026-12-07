@@ -205,6 +205,16 @@ class RunController:
             self._ctx.executor.stop_now()  # from this thread it only sets the event; the worker's own poll does the rest
         return True
 
+    def stop(self) -> bool:
+        """Esc or /stop: the same as a first Ctrl-C. False when nothing is running."""
+        if not self.active:
+            return False
+        if self.presses == 0:
+            self.presses = 1
+            self.cancel()
+            self._refresh_activity()
+        return True
+
     def press(self) -> int:
         """One Ctrl-C with an empty box during a job; returns how many presses there have been (the caller leaves at 3)."""
         if not self.active:

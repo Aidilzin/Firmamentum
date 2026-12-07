@@ -192,6 +192,6 @@ from . import runcmds  # noqa: E402 - after the handlers it shares types with
 
 RUN_COMMANDS: dict[str, Handler] = {
     "run": runcmds.run_cmd, "plan": runcmds.plan_cmd, "exec": runcmds.exec_cmd, "resume": runcmds.resume_cmd,
-    "approve": runcmds.approve_cmd, "answer": runcmds.answer_cmd, "reject": runcmds.reject_cmd, "merge": runcmds.merge_cmd, "ask": runcmds.ask_cmd,
+    "approve": runcmds.approve_cmd, "answer": runcmds.answer_cmd, "reject": runcmds.reject_cmd, "merge": runcmds.merge_cmd, "ask": runcmds.ask_cmd, "stop": runcmds.stop_cmd,
 }  # fmt: skip
 COMMAND_HANDLERS: dict[str, Handler] = {**SESSION_COMMANDS, **QUICK_COMMANDS, **RUN_COMMANDS}

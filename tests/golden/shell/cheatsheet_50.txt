@@ -1,16 +1,25 @@
-Enter      run the line                           
-Ctrl+J     add a line (a paste keeps its lines    
-           too)                                   
-/          list the commands; Tab completes, Up   
-           and Down move                          
-Up / Down  earlier and later lines of the history 
-Right      accept the grey suggestion from the    
-           history                                
-Ctrl+R     search the history; Enter accepts,     
-           Ctrl+G cancels                         
-Ctrl+G     edit the line in your editor ($VISUAL  
-           or $EDITOR)                            
-Esc        close the menu                         
-Ctrl-C     clear the line                         
-Ctrl-D     leave, on an empty line                
-?          this list, on an empty line            
+Enter          run the line                       
+Ctrl+J         add a line (a paste keeps its lines
+               too)                               
+/              list the commands; Tab completes,  
+               Up and Down move                   
+Up / Down      earlier and later lines of the     
+               history                            
+Right          accept the grey suggestion from the
+               history                            
+Ctrl+R         search the history; Enter accepts, 
+               Ctrl+G cancels                     
+Ctrl+G         edit the line in your editor       
+               ($VISUAL or $EDITOR)               
+Esc            close the menu                     
+Ctrl-C         clear the line                     
+Ctrl-D         leave, on an empty line            
+?              this list, on an empty line        
+During a run                                      
+Esc            stop the run (empty line); /stop   
+               does the same. Finished steps are  
+               kept                               
+Ctrl-C         once: stop; twice: stop now; three 
+               times: leave at once               
+/exit, Ctrl-D  ask first, then stop the run and   
+               leave                              

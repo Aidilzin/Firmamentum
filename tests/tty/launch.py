@@ -4,15 +4,48 @@ Run as `python launch.py [orch arguments]`. Never reaches a real CLI or a real c
 
 import os
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tests/: docker_sim
 
 from orch import cli, sandbox  # noqa: E402
+from orch.shell import state as shell_state  # noqa: E402
+from orch.adapters.base import AgentResult, ErrorKind  # noqa: E402
 from orch.adapters.fake import FakeAdapter  # noqa: E402
 from docker_sim import DockerSim  # noqa: E402
 
-cli.get_adapter = lambda name: FakeAdapter(text=os.environ.get("ORCH_TTY_REPLY", "PONG"), agent_name=name.value)
+
+
+class BlockingAdapter(FakeAdapter):
+    """ORCH_TTY_FAKE=block: a call that waits until it is cancelled, as a real CLI would be killed. Starts no process."""
+
+    def run(self, request):
+        self.requests.append(request)
+        if request.cancel is not None:
+            request.cancel.wait(120)
+        return AgentResult(agent=self._agent, ok=False, error_kind=ErrorKind.CANCELLED, text="")
+
+
+class StubbornAdapter(FakeAdapter):
+    """ORCH_TTY_FAKE=stubborn: a call that ignores the cancel (a hung CLI). The third Ctrl-C has to leave without it."""
+
+    def run(self, request):
+        time.sleep(120)
+        return AgentResult(agent=self._agent, ok=False, error_kind=ErrorKind.CANCELLED, text="")
+
+
+def make_adapter(name):
+    name = getattr(name, "value", name)  # the one-shot commands pass an enum, the shell a string
+    if os.environ.get("ORCH_TTY_FAKE") == "block":
+        return BlockingAdapter(agent_name=name)
+    if os.environ.get("ORCH_TTY_FAKE") == "stubborn":
+        return StubbornAdapter(agent_name=name)
+    return FakeAdapter(text=os.environ.get("ORCH_TTY_REPLY", "PONG"), agent_name=name)
+
+
+cli.get_adapter = make_adapter
+shell_state.default_get_adapter = make_adapter  # the shell's own factory
 sandbox.docker_probe = lambda image: sandbox.ProbeResult(True, True, "sha256:fake", "0.0-test")
 _sim = DockerSim()
 sandbox.docker_run = _sim.docker_run

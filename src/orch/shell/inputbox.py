@@ -52,11 +52,18 @@ class _Placeholder(Processor):
         return Transformation(ti.fragments)
 
 
+class LeaveNow(Exception):
+    """The third Ctrl-C during a run: leave the shell at once (the loop kills the children and returns 130)."""
+
+
 class InputBox:
     def __init__(self, shell: ShellSession, history: History, completer: Completer, clock: Callable[[], float] = time.monotonic) -> None:
         self.shell, self.history, self.completer, self.clock = shell, history, completer, clock
         self.ttimeoutlen: float = 0.5  # how long a lone Esc waits to be sure it is not the start of an escape sequence
         self.timeoutlen: float = 1.0
+        self.job_active: Callable[[], bool] = lambda: False  # a job works: Esc stops it, Ctrl-C counts
+        self.on_stop: Callable[[], object] = lambda: None  # Esc on an empty line
+        self.on_interrupt: Callable[[], int] = lambda: 0  # Ctrl-C on an empty line; returns how many presses there have been
         self.pump: Callable[[], object] | None = None  # the run controller's `pump` (set by the loop)
         self.console = None  # the ShellConsole the pump's output goes to
         self.app: Application | None = None  # the application of the line being read (tests look at its screen)
@@ -260,9 +267,19 @@ class InputBox:
         def _(event) -> None:
             buffer.complete_state = None  # the next typed character opens the menu again
 
+        @kb.add("escape", filter=Condition(lambda: not plain and self.job_active() and not buffer.text) & ~menu_open & ~is_searching, eager=True)
+        def _(event) -> None:
+            self.on_stop()  # Esc on an empty line stops the run; in a search, with text, or with a menu open it does what it did
+
         @kb.add("c-c")
         def _(event) -> None:
-            event.app.exit(exception=KeyboardInterrupt, style="class:aborting")
+            if plain or buffer.text or not self.job_active():
+                event.app.exit(exception=KeyboardInterrupt, style="class:aborting")  # idle, or text to clear: as always
+                return
+            if self.on_interrupt() >= 3:
+                event.app.exit(exception=LeaveNow, style="class:aborting")
+            else:
+                event.app.invalidate()
 
         @kb.add("c-d", filter=Condition(lambda: not buffer.text))
         def _(event) -> None:
@@ -275,7 +292,7 @@ class InputBox:
             full_screen=False,
             erase_when_done=True,
         )
-        app.ttimeoutlen, app.timeoutlen = self.ttimeoutlen, self.timeoutlen
+        app.ttimeoutlen, app.timeoutlen = (0.05 if self.job_active() else self.ttimeoutlen), self.timeoutlen  # a lone Esc must stop a run quickly
         app.refresh_interval = self.refresh_seconds(self.shell.activity is not None)
         apps.append(app)
         self.app = app
@@ -296,6 +313,7 @@ class InputBox:
             finally:
                 self.console.defer = False
             app.refresh_interval = self.refresh_seconds(self.shell.activity is not None)
+            app.ttimeoutlen = 0.05 if self.job_active() else self.ttimeoutlen
             if self.console.pending:
                 async with in_terminal():
                     self.console.flush()
