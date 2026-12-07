@@ -48,8 +48,32 @@ def create_run(repo: Path, request: str, now: datetime | None = None) -> Path:
     return d
 
 
+def _write_tmp(tmp: Path, text: str) -> None:
+    tmp.write_text(text, encoding="utf-8")
+
+
+def atomic_write(path: Path, text: str) -> None:
+    """Write `text` to `path` so that a crash, a kill or a full disk never leaves a half-written file: the text goes to a unique
+    temporary file next to it, which then replaces the file in one step (`os.replace`), so a reader sees the old file or the new
+    one. On Windows `os.replace` raises PermissionError while a reader has the file open, so it is retried briefly. The temporary
+    file never outlives the call."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        _write_tmp(tmp, text)
+        for attempt in range(FILE_RETRIES):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == FILE_RETRIES - 1:
+                    raise
+                time.sleep(FILE_RETRY_S)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def _dump(path: Path, data: object) -> None:
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    atomic_write(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
 def save_outcome(
@@ -78,7 +102,7 @@ def save_outcome(
         },
     )
     if outcome.scout is not None:
-        (run_dir / "scout.md").write_text(outcome.scout.text.rstrip() + "\n", encoding="utf-8")
+        atomic_write(run_dir / "scout.md", outcome.scout.text.rstrip() + "\n")
     meta = {
         "run_id": run_dir.name,
         "status": status,
@@ -163,21 +187,8 @@ def load_meta(run_dir: Path) -> dict:
 
 
 def write_meta(run_dir: Path, meta: dict) -> None:
-    """Atomic write (unique tmp + replace) so a crash never leaves a half-written meta.json.
-    On Windows os.replace raises PermissionError while a reader has meta.json open, so it is retried briefly."""
-    tmp = run_dir / f"meta.json.{os.getpid()}.{threading.get_ident()}.tmp"
-    _dump(tmp, meta)
-    try:
-        for attempt in range(FILE_RETRIES):
-            try:
-                os.replace(tmp, run_dir / "meta.json")
-                return
-            except PermissionError:
-                if attempt == FILE_RETRIES - 1:
-                    raise
-                time.sleep(FILE_RETRY_S)
-    finally:
-        tmp.unlink(missing_ok=True)
+    """meta.json, written atomically (see atomic_write)."""
+    _dump(run_dir / "meta.json", meta)
 
 
 def list_runs(repo: Path) -> list[RunInfo]:
