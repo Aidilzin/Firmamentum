@@ -1,0 +1,188 @@
+"""The run controller: one background job at a time, driven from the shell's main thread.
+
+* **The worker writes to exactly one place**, the job's `EventBuffer`. It never prints and never touches prompt_toolkit. Its
+  executor's `on_event` is `buf.emit` and its log lines become `Note` events in the same buffer, so everything keeps one order.
+* **The main thread pumps.** `pump()` drains the buffer (never waiting), prints what the events say through `ShellConsole`, keeps
+  `latest` (the last frozen snapshot) and `shell.activity` for the status row, and when the worker has ended it prints the job's
+  result and goes idle. The result is stored by the worker in one assignment *before* the "ended" flag is set, so every event is
+  drained before the result is shown.
+* **Stopping** is a cancel token (`Executor.cancel()` for runs), then `stop_now()`, never a signal to a thread.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from .. import events as ev
+from ..events import EventBuffer
+from .runlines import Line, Progress, event_lines, progress_for
+from .toolbar import Activity
+
+Done = Callable[[Any], None]
+
+
+class JobContext:
+    """What a job's work function gets (it runs on the worker thread)."""
+
+    def __init__(self, buf: EventBuffer, cancel: threading.Event) -> None:
+        self.buf, self.cancel = buf, cancel
+        self.executor = None  # set by `attach` for a job that drives an executor
+        self._seq = 0
+
+    def on_event(self, event: ev.RunEvent) -> None:
+        self.buf.emit(event)
+
+    def log(self, message: str) -> None:
+        """A line for the screen, kept in order with the events (droppable when the buffer is full)."""
+        self._seq += 1
+        self.buf.emit(ev.Note(-self._seq, "", {}, message))
+
+    def attach(self, executor) -> None:
+        """The executor of this job: `cancel` and `interrupt` act on it."""
+        self.executor = executor
+
+
+@dataclass
+class Job:
+    label: str  # run, plan, exec, resume, approve, answer, reject, merge, ask, sandbox test
+    work: Callable[[JobContext], Any]  # runs on the worker thread; the return value goes to `done`
+    done: Done | None = None  # runs on the main thread with the work's return value
+    run_id: str | None = None
+
+
+class BusyError(RuntimeError):
+    pass
+
+
+@dataclass
+class RunController:
+    """Owned by the main thread. `console` is a ShellConsole; `shell` a ShellSession (its `activity` is set while a job works)."""
+
+    console: Any
+    shell: Any
+    clock: Callable[[], float] = time.monotonic
+    buf_size: int = 500
+    job: Job | None = None
+    latest: Any = None  # the last frozen snapshot of the run's meta (main thread only)
+    progress: Progress | None = None
+    stopped_by_you: bool = False  # the last job ended because you stopped it
+    presses: int = 0
+    last_error: BaseException | None = None
+    _ctx: JobContext | None = field(default=None, repr=False)
+    _thread: threading.Thread | None = field(default=None, repr=False)
+    _ended: threading.Event = field(default_factory=threading.Event, repr=False)
+    _result: tuple[Any, BaseException | None] | None = field(default=None, repr=False)
+    _seen: set[str] = field(default_factory=set, repr=False)
+    _started_at: float = 0.0
+
+    # ---- state ----
+    @property
+    def active(self) -> bool:
+        return self.job is not None
+
+    @property
+    def stopping(self) -> bool:
+        return self.active and self.presses > 0
+
+    # ---- start ----
+    def start(self, job: Job) -> None:
+        if self.job is not None:
+            raise BusyError("a run is active: /status shows it, /stop stops it.")
+        self.job, self.latest, self.progress, self.presses = job, None, None, 0
+        self.stopped_by_you, self.last_error = False, None
+        self._seen = set()
+        self._ended = threading.Event()
+        self._result = None
+        self._started_at = self.clock()
+        self._ctx = JobContext(EventBuffer(self.buf_size), threading.Event())
+        if job.run_id:
+            self.shell.run_id = job.run_id
+        self.shell.activity = Activity("planner" if job.label in ("plan", "run") else "builder", job.label, self._started_at)
+        self._thread = threading.Thread(target=self._work, args=(job, self._ctx), name=f"orch-{job.label}", daemon=True)
+        self._thread.start()
+
+    def _work(self, job: Job, ctx: JobContext) -> None:
+        try:
+            outcome: tuple[Any, BaseException | None] = (job.work(ctx), None)
+        except BaseException as e:  # noqa: BLE001 - the worker must always end
+            outcome = (None, e)
+        self._result = outcome  # one assignment, then the flag: the main thread sees both or neither
+        self._ended.set()
+
+    # ---- the main thread's tick ----
+    def pump(self) -> int:
+        """Print what the worker produced since the last call; finish the job when it has ended. Returns the lines printed."""
+        if self.job is None or self._ctx is None:
+            return 0
+        ended = self._ended.is_set()  # read first: anything emitted before the flag is in the buffer by now
+        printed = 0
+        for event in self._ctx.buf.drain(0):
+            printed += self._apply(event)
+        if ended:
+            self._finish()
+            printed += 1
+        return printed
+
+    def _apply(self, event: ev.RunEvent) -> int:
+        if event.meta:
+            self.latest = event.meta
+        new = progress_for(event, self.progress)
+        if new is not None and new != self.progress:
+            self.progress = new
+            self.shell.activity = Activity(new.role, f"{new.word} {new.step}" if new.step else new.word, self._started_at)
+        lines = event_lines(event, self._seen)
+        for line in lines:
+            self._print(line)
+        return len(lines)
+
+    def _print(self, line: Line) -> None:
+        if line.kind == "demon" and line.role:
+            self.console.demon(line.role, line.text)
+        else:
+            self.console.line(line.text, line.attr)
+
+    def _finish(self) -> None:
+        job, result = self.job, self._result
+        self.job, self._ctx, self._thread = None, None, None
+        self.shell.activity = None
+        self.presses = 0
+        value, error = result if result is not None else (None, None)
+        if error is not None:
+            self.last_error = error
+            self.console.error(f"{job.label} stopped on an internal error: {error!r}")
+        elif job.done is not None:
+            job.done(value)
+
+    # ---- waiting and stopping ----
+    def wait(self, timeout: float | None = None) -> bool:
+        """Wait for the worker to end (it may still need a `pump()` to be shown). True when it has ended."""
+        return self._ended.wait(timeout) if self.job is not None else True
+
+    def cancel(self) -> bool:
+        """Ask the job to stop (Esc, /stop, first Ctrl-C). False when nothing is running."""
+        if self._ctx is None:
+            return False
+        self.stopped_by_you = True
+        self._ctx.cancel.set()
+        if self._ctx.executor is not None:
+            self._ctx.executor.cancel()
+        return True
+
+    def stop_now(self) -> bool:
+        """The second press: cancel and, for an executor, stop at the next safe point."""
+        if not self.cancel():
+            return False
+        if self._ctx is not None and self._ctx.executor is not None:
+            self._ctx.executor.stop_now()  # from this thread it only sets the event; the worker's own poll does the rest
+        return True
+
+    def press(self) -> int:
+        """One Ctrl-C with an empty box during a job; returns how many presses there have been (the caller leaves at 3)."""
+        if not self.active:
+            return 0
+        self.presses += 1
+        self.cancel() if self.presses == 1 else self.stop_now()
+        return self.presses
