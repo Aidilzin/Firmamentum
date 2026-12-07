@@ -105,8 +105,15 @@ class RunCrashed(RunEvent):
     error: str
 
 
+@dataclass(frozen=True, slots=True)
+class Note(RunEvent):
+    """One line of the executor's log (a rate-limit pause, a fallback hop, ...), kept in order with the events. Droppable."""
+
+    text: str
+
+
 TERMINAL = (Stopped, RunFinished, RunCrashed)
-DROPPABLE = (PhaseChanged, AgentCalled)  # the only events a full buffer may discard (the shell prints lines from the rest)
+DROPPABLE = (PhaseChanged, AgentCalled, Note)  # the only events a full buffer may discard (the shell prints lines from the rest)
 
 
 class EventBuffer:

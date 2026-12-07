@@ -111,3 +111,51 @@ def cooldown_lines(items: list[Cooldown]) -> list[str]:
     if not items:
         return ["(no active cooldowns)"]
     return [f"{c.agent}:{c.model if c.model != '*' else '*':<10} until {local(c.until)}  {c.reason[:80]!r}" for c in items]
+
+
+Line = tuple[str, bool]  # (text, is_error): an error line goes to stderr in the one-shot commands and shows in the error colour in the shell
+
+
+def merge_lines(r, run_name: str, sandboxed: bool) -> list[Line]:
+    """What `orch merge` says for each outcome of `services.merge`. `r` is a MergeResult."""
+    if r.outcome == "already":
+        return [(f"{r.branch} is already part of {r.target}; recorded {r.sha[:8]}. No tests were run.", False)]
+    if r.outcome == "cancelled":
+        return [(f"Stopped by you. Nothing was merged; {r.target} is still at {r.target_sha[:8]}.", True)]
+    if r.outcome == "cannot_run":
+        what = "SANDBOX ERROR" if sandboxed else "Tests on the merge result: could not run"
+        detail = r.tests_detail.rstrip()
+        return [(f"{what}: {detail}{'' if detail.endswith(('.', '…')) else '.'} Nothing was merged.", True)]
+    if r.outcome == "tests_failed":
+        out: list[Line] = [(f"Tests on the merge result: FAIL ({r.tests_detail})", False),
+                           (f"Nothing was merged; {r.target} is still at {r.target_sha[:8]}.", False)]  # fmt: skip
+        if r.tests_file:
+            out.append((f"Full test output: {r.tests_file}", False))
+        out.append((f"To merge anyway: read `orch diff {run_name}` first, then `git merge --no-ff {r.branch}`. "
+                    "That manual merge runs this repo's git hooks on this machine.", False))  # fmt: skip
+        return out
+    return [(f"Tests on the merge result: PASS ({r.tests_detail})", False), (f"Merged {r.branch} into {r.target} as {r.sha[:8]} (not pushed).", False)]
+
+
+MERGE_EXIT = {"already": 0, "cancelled": 130, "cannot_run": 2, "tests_failed": 1}
+
+
+def ask_lines(result) -> list[Line]:
+    """The reply, a one-line footer, and the error kind when the call failed. `result` is an AgentResult."""
+    lines: list[Line] = [(result.text, False),
+                         (f"[{result.agent} | {result.model or 'default'} | {result.duration_ms / 1000:.1f}s | {result.total_tokens} tokens]", False)]  # fmt: skip
+    if not result.ok:
+        lines.append((f"Error: {result.error_kind.value}", True))
+    return lines
+
+
+def sandbox_test_lines(res) -> list[Line]:
+    """The output of a by-hand sandbox test, the probe's blocked attempts, and the verdict. `res` is a ManualResult."""
+    lines: list[Line] = []
+    if res.run.stdout:
+        lines.append((res.run.stdout.rstrip("\n"), False))
+    if res.run.stderr.strip():
+        lines.append((res.run.stderr.rstrip("\n"), True))
+    lines += [(f"  blocked ({kind}): {how}", False) for kind, how in res.blocked]
+    lines.append((res.message, res.verdict in ("error", "cancelled")))
+    return lines

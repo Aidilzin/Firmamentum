@@ -212,3 +212,70 @@ def test_answer_plan_refuses_a_plan_that_is_not_waiting(env):
     with pytest.raises(services.ServiceError, match="not waiting") as e:
         services.answer_plan(rr, CFG(), run_dir, "sqlite", lambda name: fb)
     assert e.value.code == 2 and len(fb.requests) == 1
+
+
+# ---- the last commands as services (6b): ask, sandbox_test, answer_target, waiting_step, run_preview ----
+
+def test_ask_returns_the_result_and_logs_one_call(tmp_path):
+    from orch.adapters.fake import FakeAdapter
+
+    fake = FakeAdapter(text="PONG")
+    r = services.ask("claude", "Reply PONG", model="sonnet", cwd=tmp_path, db_path=tmp_path / "u.db", get_adapter=lambda name: fake)
+    assert r.ok and r.text == "PONG" and fake.requests[0].model == "sonnet" and fake.requests[0].prompt == "Reply PONG"
+    assert budget.summary(datetime.now(timezone.utc) - timedelta(hours=1), tmp_path / "u.db")[0].calls == 1
+
+
+def test_ask_gives_the_cancel_token_to_the_adapter(tmp_path):
+    from orch.adapters.fake import FakeAdapter
+
+    fake, token = FakeAdapter(), threading.Event()
+    services.ask("agy", "x", model=None, cwd=tmp_path, db_path=tmp_path / "u.db", get_adapter=lambda name: fake, cancel=token)
+    assert fake.requests[0].cancel is token
+
+
+def test_sandbox_test_turns_a_refusal_into_a_service_error(tmp_path, monkeypatch):
+    from orch import sandbox_manual
+
+    def refuse(*a, **kw):
+        raise sandbox_manual.ManualError("this repo has `sandbox: off`")
+
+    monkeypatch.setattr(sandbox_manual, "run_manual", refuse)
+    rr = ResolvedRepo(name="demo", path=tmp_path, test_command="pytest -q")
+    with pytest.raises(services.ServiceError) as e:
+        services.sandbox_test(rr, CFG())
+    assert e.value.code == 2 and "sandbox: off" in e.value.message
+
+
+def test_answer_target_is_the_plan_only_before_any_step_exists():
+    assert services.answer_target({"status": "needs_input"}, None) == "plan"
+    assert services.answer_target({"status": "needs_input"}, "s1") == "step"
+    assert services.answer_target({"status": "needs_input", "steps": {"s1": {}}}, None) == "step"
+
+
+def test_waiting_step_is_the_only_waiting_one_or_an_error():
+    meta = {"steps": {"s1": {"status": "done"}, "s2": {"status": "awaiting_approval"}}}
+    assert services.waiting_step(meta) == "s2"
+    with pytest.raises(services.ServiceError, match="no step is waiting"):
+        services.waiting_step({"steps": {"s1": {"status": "done"}}})
+    two = {"steps": {"s1": {"status": "needs_input"}, "s2": {"status": "awaiting_approval"}}}
+    with pytest.raises(services.ServiceError, match="s1, s2"):
+        services.waiting_step(two)
+    assert services.waiting_step(two, ("needs_input",)) == "s1"
+
+
+def test_run_preview_names_the_roles_models_and_a_token_range():
+    p = services.run_preview(CFG().model_copy(update={"review": "per_step"}))
+    assert [r for r, _ in p.roles] == ["planner", "builder", "reviewer"] and all(":" in m for _, m in p.roles)
+    assert 0 < p.tokens_low < p.tokens_high
+    assert [r for r, _ in services.run_preview(CFG()).roles] == ["planner", "builder"]  # CFG() has review off
+
+
+def test_a_note_is_dropped_before_a_terminal_event_when_the_buffer_is_full():
+    from orch.events import EventBuffer, Note, RunFinished
+
+    buf = EventBuffer(maxlen=2)
+    buf.emit(Note(1, "r", {}, "a pause"))
+    buf.emit(Note(2, "r", {}, "another"))
+    buf.emit(RunFinished(3, "r", {}, "done"))
+    kept = buf.drain(0)
+    assert [type(e).__name__ for e in kept] == ["Note", "RunFinished"]
