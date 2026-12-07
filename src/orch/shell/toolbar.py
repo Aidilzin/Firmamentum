@@ -24,6 +24,16 @@ class Activity:
     role: str  # a key of theme.DEMONS
     phase: str  # e.g. "building s2"
     started: float
+    step: int = 0  # step n of m (0: not known yet)
+    of: int = 0
+    step_id: str | None = None  # s2
+    state: str = "working"  # working | stopping | needs_you
+    queued: int = 0  # typed lines waiting for the run to end
+    presses: int = 0  # Ctrl-C presses while stopping
+    note: str = ""  # needs_you: what to do, e.g. "approve s2 · /approve"
+
+
+FULL_WIDTH, COMPACT_WIDTH = 100, 60  # at least this many columns: the full row, the compact one; fewer: the minimal one
 
 
 @dataclass(frozen=True)
@@ -117,14 +127,43 @@ def _elapsed(seconds: float) -> str:
     return f"{m}:{s:02d}" if m < 60 else f"{m // 60}:{m % 60:02d}:{s:02d}"
 
 
-def _activity_fragments(a: Activity, theme: Theme, now: float, reduced_motion: bool = False) -> Fragments:
-    dim = pt_style(theme, "dim")
+def _stop_hint(a: Activity, dot: str) -> str:
+    return f"stopping{dot}Ctrl-C again: " + ("stop now" if a.presses < 2 else "leave")
+
+
+def _activity_fragments(a: Activity, theme: Theme, now: float, reduced_motion: bool = False, width: int = FULL_WIDTH) -> Fragments:
+    """Full (>= 100 columns): `✧ ◆ Maxwell building s2 · 2/3 · 1:23 · Esc stop`; compact (60 to 99): `✧ ◆ Maxwell s2 · 2/3 · 1:23`;
+    minimal (< 60): `◆ 2/3 1:23`. The spinner frame and the glyph are in the working demon's colour."""
+    dim, text, demon = pt_style(theme, "dim"), pt_style(theme, "text"), pt_style(theme, DEMONS[a.role].color, True)
+    dot = f" {theme.sym('star_pending')} "
     mark = theme.sym("star_run") if reduced_motion else theme.spinner(int(now * 6))  # a steady marker, not an animation
-    return [
-        (pt_style(theme, DEMONS[a.role].color, True), f"{mark} {demon_label(a.role)}"),
-        (pt_style(theme, "text"), f" {a.phase}"),
-        (dim, f" {theme.sym('star_pending')} {_elapsed(now - a.started)}"),
-    ]
+    progress = f"{a.step}/{a.of}" if a.of else ""
+    elapsed = _elapsed(now - a.started)
+    queued = f"{a.queued} queued" if a.queued else ""
+    if a.state == "needs_you":
+        warn = pt_style(theme, "warning", True)
+        if width < COMPACT_WIDTH:
+            return [(warn, f"{theme.sym('warn')} {a.step_id or ''}".rstrip())]
+        return [(warn, f"{theme.sym('warn')} needs you" + (f": {a.note}" if a.note and width >= FULL_WIDTH else f" {a.step_id or ''}".rstrip()))]
+    if width < COMPACT_WIDTH:
+        glyph = theme.demon_glyph(a.role)
+        body = " ".join(x for x in (progress, elapsed) if x)
+        return [(demon, glyph), (text, f" {'stopping' if a.state == 'stopping' else body}")]
+    parts: Fragments = [(demon, f"{mark} {demon_label(a.role)}")]
+    if width >= FULL_WIDTH:
+        parts.append((text, f" {a.phase}"))
+    elif a.step_id:
+        parts.append((text, f" {a.step_id}"))
+    for extra in (progress, elapsed):
+        if extra:
+            parts.append((dim, f"{dot}{extra}"))
+    if width >= FULL_WIDTH:
+        parts.append((pt_style(theme, "warning") if a.state == "stopping" else dim, f"{dot}{_stop_hint(a, dot).strip() if a.state == 'stopping' else 'Esc stop'}"))
+    elif a.state == "stopping":
+        parts.append((pt_style(theme, "warning"), f"{dot}stopping"))
+    if queued:
+        parts.append((dim, f"{dot}{queued}"))
+    return parts
 
 
 def _hint(theme: Theme) -> Fragments:
@@ -138,7 +177,9 @@ def status_row(data: ToolbarData, activity: Activity | None, theme: Theme, width
     A pure function of its arguments; the spinner frame comes from `now`. Under pressure the right side loses cooldowns,
     then 5h, then the idle hint, then the run; the repo (and `sandbox OFF`) always stay."""
     groups = _groups(data, theme)
-    left: Fragments = _activity_fragments(activity, theme, now, reduced_motion) if activity else _hint(theme)
+    if activity is not None and width < FULL_WIDTH:  # a narrow row keeps only the repo (and nothing at all when minimal)
+        groups = {k: v for k, v in groups.items() if k == "repo"} if width >= COMPACT_WIDTH else {}
+    left: Fragments = _activity_fragments(activity, theme, now, reduced_motion, width) if activity else _hint(theme)
     drop = list(DROP_ORDER)
     margin = 2  # the indent, and a gap between the halves
 

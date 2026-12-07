@@ -19,6 +19,7 @@ from . import resume as resume_mod
 from .parse import parse_line
 from .registry import REGISTRY
 from .state import ShellSession
+from .controller import RunController
 from .title import title_state, title_text
 from .toolbar import short_run_id
 from .types import Confirm
@@ -120,6 +121,10 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
         if resume is not None:
             _show_resumed(shell, console, resume)
         box = InputBox(shell, CappedFileHistory(shell.history_path), OrchCompleter(shell))
+        controller = RunController(console, shell)
+        shell.controller = controller
+        box.console = console
+        box.pump = lambda: (controller.pump(), retitle())
         box.notify = lambda text: console.line(text, "warning")
         box.show_sheet = lambda: console.print(cheat_sheet(session.theme))
 
@@ -138,6 +143,8 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             return answer.lower() in ("y", "yes")
 
         while True:
+            controller.pump()  # a job that worked while a command ran: show it before the next box opens
+            console.flush()
             retitle()
             try:
                 text = _read(box)
