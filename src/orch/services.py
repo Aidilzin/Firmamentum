@@ -21,7 +21,7 @@ from .executor import ExecError, ExecOutcome, Executor, check_hidden_tests
 from .merge import MergeError, MergeResult, merge_run
 from .planner import PlannerOutcome, cancelled_outcome, make_plan
 from .plan import Plan
-from .runs import RunInfo, RunNotFound, create_run, find_run, is_stale, list_runs, load_meta, load_plan, save_outcome, write_meta
+from .runs import RunInfo, RunNotFound, atomic_write, create_run, find_run, is_stale, list_runs, load_meta, load_plan, save_outcome, write_meta
 from .view import parse_utc
 
 EXIT_CODES = {"done": 0, "failed": 1, "needs_input": 2, "awaiting_approval": 2, "paused": 3, "rejected": 1, "cancelled": 130}
@@ -477,5 +477,5 @@ def answer_plan(
     write_meta(run_dir, new_meta)
     if outcome.plan is None:
         return PlanResult(run_dir, outcome, new_meta, next_actions(new_meta, run_dir, target.name))
-    (run_dir / "request.md").write_text(clarified + "\n", encoding="utf-8")
+    atomic_write(run_dir / "request.md", clarified + "\n")
     return PlanResult(run_dir, outcome, new_meta, _plan_next(outcome, new_meta, run_dir, target.name))
