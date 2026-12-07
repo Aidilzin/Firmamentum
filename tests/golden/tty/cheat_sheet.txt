@@ -1,0 +1,24 @@
+│ repo     <REPO>                                              │
+│ sandbox  docker                                              │
+│ 5h       0 tokens                                            │
+│                                                              │
+│ ✦ Laplace  ◎ Brillouin  ◆ Maxwell  ↺ Loschmidt  ✚ Descartes  │
+│                                                              │
+│ /help for commands                                           │
+╰──────────────────────────────────────────────────────────────╯
+Enter      run the line
+Ctrl+J     add a line (a paste keeps its lines too)
+/          list the commands; Tab completes, Up and Down move
+Up / Down  earlier and later lines of the history
+Right      accept the grey suggestion from the history
+Ctrl+R     search the history; Enter accepts, Ctrl+G cancels
+Ctrl+G     edit the line in your editor ($VISUAL or $EDITOR)
+Esc        close the menu
+Ctrl-C     clear the line
+Ctrl-D     leave, on an empty line
+?          this list, on an empty line
+╭─────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ › type / for commands                                                                           │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────╯
+  / commands · ↑ history · Ctrl-D exit                 repo demo · run none · 5h 0 · cooldowns none
+--- title: orch · demo
