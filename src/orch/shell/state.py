@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Callable
 
 from .. import budget
+from ..adapters import default_get_adapter
 from ..config import ConfigError
 from ..runs import RunNotFound, find_run, is_stale, list_runs, load_meta
 from ..session import Session
@@ -54,6 +55,7 @@ class ShellSession:
         self._warned_light = False
         self.transcript: Transcript | None = None
         self._recorded_run: str | None = None
+        self.get_adapter = default_get_adapter  # name -> AgentAdapter; a test injects a fake (run_shell(get_adapter=...))
         self.controller = None  # the run controller (set by the loop); `activity` below is what it shows
         self.activity: Activity | None = None  # set by the run controller while a run works; shown in the status row
         self.repo_from_cwd = False  # True when the folder the shell opened in is inside a configured repo

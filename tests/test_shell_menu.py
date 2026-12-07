@@ -95,7 +95,7 @@ def test_exit_plus_enter_leaves_at_once(tmp_path):
 def test_a_command_with_a_required_argument_is_filled_in_and_waits(tmp_path):
     echoes, _ = run_keys(tmp_path, [(0.0, "/an"), (0.6, "\r"), (0.5, "x\r"), (0.0, "/exit\r")])
     assert echoes == [ECHO.format("/answer x"), ECHO.format("/exit")]  # the first Enter only completed `/answer `
-    echoes, _ = run_keys(tmp_path, [(0.0, "/pl"), (0.6, "\r"), (0.5, "fix it\r"), (0.0, "/exit\r")])
+    echoes, _ = run_keys(tmp_path, [(0.0, "/pl"), (0.6, "\r"), (0.5, "fix it\r"), (0.5, "n\r"), (0.0, "/exit\r")])
     assert echoes[0] == ECHO.format("/plan fix it")
 
 

@@ -112,6 +112,16 @@ class Note(RunEvent):
     text: str
 
 
+@dataclass(frozen=True, slots=True)
+class Show(RunEvent):
+    """Text for the screen that is not an executor log line: a plan, a reply. `private` text is shown but not recorded in the
+    transcript. A `run_id_set` makes that run the shell's current one. Not droppable."""
+
+    text: str
+    private: bool = False
+    run_id_set: str = ""
+
+
 TERMINAL = (Stopped, RunFinished, RunCrashed)
 DROPPABLE = (PhaseChanged, AgentCalled, Note)  # the only events a full buffer may discard (the shell prints lines from the rest)
 
