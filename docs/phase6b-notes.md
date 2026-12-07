@@ -147,3 +147,64 @@ Next: build steps 5 and 6 of the plan, now "run controller" (`/plan /run /exec /
 7. Look at a file in `%LOCALAPPDATA%\orch\transcripts` after a session that used `/answer`, `/show` and a pasted token: no text of the
    answer, `(plan not stored)`, `[redacted]`.
 8. `/forget` asks, deletes, and the shell keeps working; `ui.keep_transcript: false` makes `orch -c` say transcripts are off.
+
+
+# Run controller (the rest of 6b, commits 10 to 20)
+
+Built with fakes only: no real `claude`, `agy` or Docker call was made. Every commit had the full suite green through the commit hook
+(`.claude/hooks/pre_commit_tests.py`, which runs `uv run pytest -q -n 4` before any `git commit`). Real-terminal tests (`tests/tty/`,
+pywinpty ConPTY 100x30, pyte screen, goldens in `tests/golden/tty/`) cover what a pipe cannot: the status row, the tab title, Esc,
+Ctrl-C, the queue and the pause. The one real `/ask` check (commit 21) was not done.
+
+## What was built
+
+- **10 atomic writes**: `runs.atomic_write` (temp file, `os.replace`, retry on `PermissionError`) for `meta.json`, `plan.json`,
+  `planner_raw.json`, `scout.md` and the `request.md` rewrite; an injected half-write leaves the old file byte-identical.
+- **11 services**: `ask`, `sandbox_test`, `answer_target`, `waiting_step`, `run_preview`; `report.merge_lines/ask_lines/sandbox_test_lines`;
+  the one-shot commands use them (their 76 goldens did not change).
+- **12-13 controller and box**: one daemon worker per job writes only to an `EventBuffer`; the main thread pumps every 100 ms from a
+  background task of the box app and prints above the box through `in_terminal`. Status row in three widths (full >= 100 columns,
+  compact 60-99, minimal < 60) with states working, stopping, needs you, plus the queue count. prompt_toolkit reports one column fewer
+  than the window on Windows, so the width thresholds are 99 and 59 (found by a tty test).
+- **14-16 commands**: `shell/runcmds.py`. Preview and question first, refusals before the question, one job at a time. Free text asks
+  `[r]un [p]lan [N]o`, so history, a stray Enter or a paste can never start a run.
+- **17 stopping**, **18 busy input**, **19 pauses**: see the README, "Running work".
+
+## Decisions worth knowing
+
+- **Threads.** The worker never prints and never touches prompt_toolkit; the terminal event is stored before the "ended" flag is set, so
+  drained events always precede the outcome. A full buffer drops notes and phase changes first, never a terminal event. The worker is a
+  daemon so the third Ctrl-C can leave even when a child hangs.
+- **Third Ctrl-C** kills every live child tree (`process.kill_all_live`, a registry of the `Popen`s `run_process` started, killed with
+  `taskkill /T /F`), waits at most 5 s for the worker, prints `Left at once` and exits 130. A grandchild is covered (tested with a real
+  stubborn child and grandchild). A Docker container whose `docker` CLI was killed is only removed if the worker gets to its own cleanup:
+  check `docker ps` after a third Ctrl-C.
+- **Esc** is `eager`, only bound when a job is active, the line is empty, no menu is open and no history search is running;
+  `ttimeoutlen` is 0.05 s while a job works.
+- **Queue and refusals.** Commands that act on a run's state are refused rather than queued, because running them later, unseen, could
+  approve or merge something you never looked at. A queued line keeps its own question. Stopping a run keeps the queue instead of
+  running it.
+- **`/status` during a run** reads the controller's last event, never `meta.json` (a test makes `load_meta` raise).
+- **Pause** is kept apart from the working activity (`ShellSession.pause`, tied to the run id), so it does not make the box redraw
+  every 150 ms. The bell goes through `ShellConsole.bell` (real: `Output.bell()`), once per pause.
+- **Agent text and test output** are never recorded in the transcript (`demon` and `private`), as before.
+- `tests/tty/launch.py` selects a fake adapter with `ORCH_TTY_FAKE` (`block`, `stubborn`, `ask`); no process, no Docker.
+
+## Hand checks the harness cannot cover (Windows Terminal, then the PowerShell 5.1 window)
+
+1. The bell: it is only counted in tests. Hear it once when a real run stops for approval (and not for done, failed or cancelled).
+2. A real stop on `orch-practice` with real `claude` and `agy` children: Esc, then `/resume`; Ctrl-C three times, then
+   `Get-Process claude,agy,docker -ErrorAction SilentlyContinue` and `docker ps` show nothing orch started, and `/status` after a
+   relaunch is not `executing`.
+3. Resizing a live window under 100 and under 60 columns during a run; the tab title in the real tab strip; Esc latency over a slow
+   (SSH or remote) terminal.
+4. Light and dark real terminals for `/theme mono` and `/theme high-contrast`; `ui.reduced_motion`.
+5. Ctrl+G with real Windows 11 Notepad and with `code --wait`; Ctrl+J and Enter in both consoles (some terminals send `\n` for Enter).
+6. A real sandboxed `/run` (Docker containers, real tests, real reviewer) and `/merge`: the fakes prove the flow, not the models.
+7. The real `/ask --agent claude --model sonnet Reply PONG` (commit 21, not done): a real child is spawned from the worker with
+   `ANTHROPIC_*` removed, the reply prints above the box and `5h` in the status row moves.
+
+## Observation, not fixed
+
+While searching with Ctrl+R the box shows its placeholder, not the match being previewed (the `search_row` golden shows it); Enter does
+fill the box with the match. Not investigated.
