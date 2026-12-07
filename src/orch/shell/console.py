@@ -82,7 +82,8 @@ def _write_ansi(s: str) -> None:
 class ShellConsole:
     def __init__(self, get_theme: Callable[[], Theme], write: Callable[[str], None] | None = None, width: int | None = None,
                  clear: Callable[[], None] | None = None, echo_write: Callable[[str], None] | None = None,
-                 transcript: Callable[[], Transcript | None] | None = None, title: Callable[[str], None] | None = None) -> None:  # fmt: skip
+                 transcript: Callable[[], Transcript | None] | None = None, title: Callable[[str], None] | None = None,
+                 bell: Callable[[], None] | None = None) -> None:  # fmt: skip
         self._get_theme = get_theme
         self._write = write or _write_ansi
         self._write_echo = echo_write or self._write  # a test can tell the echoed input lines from the output
@@ -91,6 +92,8 @@ class ShellConsole:
         self._clear = clear or (lambda: (None if write else clear_visible_screen()))  # with a test's `write` there is no screen to clear
         self._title_write = title or ((lambda text: None) if write else _terminal_title)  # a test's `write` has no terminal to retitle
         self._title: str | None = None
+        self._bell = bell or (lambda: None)
+        self.bells = 0  # how many times the terminal was asked to ring
         self.log = BlockLog()  # everything shown, as blocks (see blocks.py)
         self.defer = False  # True: text is rendered and recorded now but written at `flush()` (the run controller sets it)
         self._pending: list[tuple[Callable[[str], None], str]] = []
@@ -123,6 +126,11 @@ class ShellConsole:
             self._pending.append((write, text))
         else:
             write(text)
+
+    def bell(self) -> None:
+        """Ring the terminal once (a run is waiting for you)."""
+        self.bells += 1
+        self._bell()
 
     @property
     def pending(self) -> bool:
