@@ -156,8 +156,7 @@ class ShellConsole:
         t = self._get_transcript()
         return t.private(placeholder) if t is not None else nullcontext()
 
-    def echo(self, text: str) -> None:
-        """The line the user typed, kept in scrollback after the input box is erased: a blank line, then a dim mark and the text."""
+    def _echo_text(self, text: str) -> str:
         theme = self.theme
         t = Text()
         first, *more = safe(text).split("\n")  # a multi-line input: the later lines get the dim continuation mark
@@ -166,8 +165,32 @@ class ShellConsole:
         for row in more:
             t.append("\n" + theme.cont_mark() + " ", style=theme.style("dim"))
             t.append(row, style=theme.style("text"))
+        return self.render(Text(""), t)
+
+    def repaint(self, rows: int) -> None:
+        """After a resize: clear the visible screen and print again, at the current width and theme, the newest blocks that fit
+        in `rows` lines. Reads the BlockLog, so nothing is recorded twice (log, transcript); what was deferred is in the log and
+        is dropped. Whole blocks only; a newest block taller than the screen shows its last lines."""
+        self._pending = []
+        picked: list[str] = []
+        used = 0
+        for block in reversed(self.log.blocks):
+            text = self._echo_text(block.body[0]) if block.kind == "echo" else self.render(*block.body)
+            n = text.count("\n")
+            if used + n > rows:
+                if not picked:
+                    picked.append("\n".join(text.split("\n")[-rows - 1 :]))
+                break
+            picked.append(text)
+            used += n
+        self._clear()
+        for text in reversed(picked):
+            self._write(text)
+
+    def echo(self, text: str) -> None:
+        """The line the user typed, kept in scrollback after the input box is erased: a blank line, then a dim mark and the text."""
         self.log.add("echo", (text,))
-        self._show(self._write_echo, self.render(Text(""), t))
+        self._show(self._write_echo, self._echo_text(text))
         tr = self._get_transcript()
         if tr is not None:
             tr.add("echo", text)
