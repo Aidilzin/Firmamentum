@@ -1,4 +1,11 @@
+import os
+
 import pytest
+
+# The size of the terminal is part of what the shell prints (it wraps at it). A terminal that exports COLUMNS and LINES (Claude Code does,
+# 80x45, for its hooks) must not change what a test sees: shutil.get_terminal_size reads them before it asks the console.
+for _name in ("COLUMNS", "LINES"):
+    os.environ.pop(_name, None)
 
 import git_helpers
 from docker_sim import DockerSim
