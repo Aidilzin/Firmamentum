@@ -13,18 +13,23 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
-TIMEOUT_S = 840  # below the hook's own 900 s limit in settings.json
+# Claude Code lets a command run when its hook is killed at the hook's own limit (900 s in settings.json): only exit 2 blocks.
+# So this must give up, kill the tests and exit 2 well BEFORE that. (A hanging test used to get past a 840 s limit here: after the
+# kill, subprocess.run waited for the pipes that pytest's workers still held, until Claude Code killed the hook. Five commits went in.)
+TIMEOUT_S = int(os.environ.get("ORCH_HOOK_TIMEOUT_S") or 780)
 COMMIT = re.compile(r"(^|[;&|(\s])git\s+((-[cC]\s+\S+|-\S+)\s+)*commit\b")
+
+
+LOG_PATH = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "orch", "hook.log")
 
 
 def log(line: str) -> None:
     """Append to %LOCALAPPDATA%/orch/hook.log, so it can be seen whether the hook fired at all. Never raises."""
     try:
-        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-        path = os.path.join(base, "orch", "hook.log")
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "a", encoding="utf-8") as f:
+        os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
+        with open(LOG_PATH, "a", encoding="utf-8") as f:
             f.write(f"{datetime.datetime.now().isoformat(timespec='seconds')} {line}\n")
     except OSError:
         pass
@@ -67,6 +72,35 @@ def contain() -> None:
 _KEEP: list = []
 
 
+def kill_tree(pid: int) -> None:
+    """Kill `pid` and everything below it. Never raises."""
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, timeout=30)
+        else:
+            os.killpg(pid, 9)
+    except Exception as e:  # noqa: BLE001
+        log(f"kill_tree failed {e!r}")
+
+
+def run_suite() -> tuple[int | None, str]:
+    """Run the suite: (exit code, its output), or (None, what it printed so far) when it did not finish in TIMEOUT_S.
+    The output goes to a file, not a pipe: nothing a stuck worker holds open can make this wait after the kill."""
+    with tempfile.TemporaryFile() as out:
+        proc = subprocess.Popen(
+            ["uv", "run", "pytest", "-q", "-n", "4"], stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+            start_new_session=sys.platform != "win32",
+            env={k: v for k, v in os.environ.items() if k not in ("COLUMNS", "LINES")},  # Claude Code sets them (80x45): the shell would wrap there
+        )  # fmt: skip
+        try:
+            code: int | None = proc.wait(timeout=TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            kill_tree(proc.pid)
+            code = None
+        out.seek(0)
+        return code, out.read().decode("utf-8", errors="replace")
+
+
 def main() -> int:
     data = json.load(sys.stdin)
     command = (data.get("tool_input") or {}).get("command") or ""
@@ -78,18 +112,20 @@ def main() -> int:
         contain()
     except Exception as e:  # noqa: BLE001 - cleanup only; the tests still run
         log(f"contain failed {e!r}")
-    try:
-        done = subprocess.run(
-            ["uv", "run", "pytest", "-q", "-n", "4"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S
-        )
-    except subprocess.TimeoutExpired:
-        log("timeout")
-        print(f"Commit blocked: tests timed out after {TIMEOUT_S} s.", file=sys.stderr)
+    code, text = run_suite()
+    lines = text.strip().splitlines()
+    try:  # the whole output of the last run, for when the 40 lines below are not enough
+        with open(os.path.join(os.path.dirname(LOG_PATH), "hook-last.txt"), "w", encoding="utf-8") as f:
+            f.write(text)
+    except OSError:
+        pass
+    if code is None:
+        log(f"timeout after {TIMEOUT_S} s: {(lines or [''])[-1][:100]}")
+        print(f"Commit blocked: tests did not finish in {TIMEOUT_S} s (a hanging test?). Last output:\n" + "\n".join(lines[-40:]), file=sys.stderr)
         return 2
-    log(f"pytest exit {done.returncode} in {os.getcwd()}: {(done.stdout.strip().splitlines() or [''])[-1]}")
-    if done.returncode != 0:
-        tail = "\n".join((done.stdout + done.stderr).strip().splitlines()[-40:])
-        print(f"Commit blocked: `uv run pytest -q -n 4` failed (exit {done.returncode}).\n{tail}", file=sys.stderr)
+    log(f"pytest exit {code} in {os.getcwd()}: {(lines or [''])[-1]}")
+    if code != 0:
+        print(f"Commit blocked: `uv run pytest -q -n 4` failed (exit {code}).\n" + "\n".join(lines[-40:]), file=sys.stderr)
         return 2
     return 0
 
