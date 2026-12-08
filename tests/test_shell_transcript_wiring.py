@@ -53,7 +53,7 @@ def test_an_empty_session_leaves_nothing(tmp_path):
 
 
 def test_the_text_of_answer_and_ask_and_unclear_yes_no_answers_are_not_stored(tmp_path):
-    said = drive(in_demo(tmp_path), "/answer s1 hunter2\r/ask --agent claude my secret\r/doctor --live\rmaybe-not\r/exit\r")
+    said = drive(in_demo(tmp_path), "/answer s1 hunter2\r/ask --agent claude my secret\rn\r/doctor --live\rmaybe-not\r/exit\r")  # /ask asks first: `n` answers it
     [f] = files(tmp_path)
     body = f.read_text(encoding="utf-8")
     assert "hunter2" not in body and "my secret" not in body and "maybe-not" not in body

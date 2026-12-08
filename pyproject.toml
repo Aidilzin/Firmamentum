@@ -31,6 +31,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
+faulthandler_timeout = 300  # a test stuck this long prints every thread's stack on its own
 addopts = "--dist loadgroup"  # only used with -n: one file per worker, plus the shared "timing" group (tests/conftest.py)
 markers = [
     "slow: makes a git repo or runs the executor (deselect with -m 'not slow')",

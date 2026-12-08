@@ -123,7 +123,7 @@ def test_an_argument_menu_does_not_change_the_line_unless_you_move(tmp_path):
 
 
 def test_a_free_text_line_has_no_menu_and_runs(tmp_path):
-    echoes, _ = run_keys(tmp_path, [(0.0, "/run fix the bug"), (0.5, "\r"), (0.5, "/exit\r")])
+    echoes, _ = run_keys(tmp_path, [(0.0, "/run fix the bug"), (0.5, "\r"), (0.5, "n\r"), (0.5, "/exit\r")])  # the question asks first: `n` answers it
     assert echoes[0] == ECHO.format("/run fix the bug")
 
 

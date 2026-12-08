@@ -67,7 +67,8 @@ def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool
     input lines are not in it; pass a list as `echoes` to get them. The closing `orch closed ...` line is not in it either
     (pass `farewell` to get it); `clear` is what the shell calls to clear the screen at launch.
     `keys` may be a list of (seconds to wait first, text) for input that must arrive in steps, as a suggestion needs.
-    The loop must see /exit (or Ctrl-D) in `keys`: a pipe that is never closed would block it forever."""
+    The pipe is closed after the last key, so running out of input is EOF (like Ctrl-D) and the shell leaves; a test that forgot
+    its /exit fails on what it asserts instead of hanging."""
     chunks = [(0.0, keys)] if isinstance(keys, str) else keys
     said: list[str] = []
     with create_pipe_input() as pipe:
@@ -77,6 +78,7 @@ def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool
             for delay, text in chunks[1:]:
                 time.sleep(delay)
                 pipe.send_text(text)
+            pipe.close()  # out of input is EOF, read as Ctrl-D: a session that is missing its /exit ends instead of waiting for ever
 
         feeder = threading.Thread(target=feed, daemon=True)
         feeder.start()
