@@ -1,6 +1,6 @@
 # Sandbox Phase 0: results
 
-15-16 Nov 2026 · branch `v2` at `5dbdd86` · hand checks only. No orch code changed, no model call made.
+15-16 Nov 2026 · branch `v2` at `d625c67` · hand checks only. No orch code changed, no model call made.
 Checks followed `docs/sandbox-design.md`. Scratch files (Dockerfile, source exports) lived in the session scratchpad,
 not in the repo. Source was exported with `git archive HEAD`, so the tests ran against committed content only.
 

@@ -36,8 +36,8 @@ claude -p --output-format json --model sonnet --json-schema <build.json>
 
 | step | status | builder tokens | turns | builder time | cost (list) | files changed (from git) | tests | commit |
 |---|---|---|---|---|---|---|---|---|
-| s1 Version helper module | done | 86,888 | 8 | 87.5 s | $0.135 | `src/orch/versions.py`, `tests/test_versions.py` | pass (exit 0, 58.5 s) | `564ee1da` |
-| s2 `orch version` command | done | 84,458 | 9 | 78.6 s | $0.123 | `src/orch/cli.py`, `tests/test_version_cli.py` | pass (exit 0, 58.4 s) | `3fc6c88f` |
+| s1 Version helper module | done | 86,888 | 8 | 87.5 s | $0.135 | `src/orch/versions.py`, `tests/test_versions.py` | pass (exit 0, 58.5 s) | `28745faa` |
+| s2 `orch version` command | done | 84,458 | 9 | 78.6 s | $0.123 | `src/orch/cli.py`, `tests/test_version_cli.py` | pass (exit 0, 58.4 s) | `df8adc11` |
 
 - 2 builder calls, 171,346 tokens total (mostly cache: ~58k read + ~25k written per call).
 - Branch `orch/20261109T172814Z-add-an-orch-version-command-that-prints` in the main repo, worktree under `%LOCALAPPDATA%\orch\wt\orch\<run_id>`. The main checkout stayed clean (`git status` empty). Not merged, not pushed.

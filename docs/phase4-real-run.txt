@@ -16,12 +16,12 @@ Assumptions:
 [s1] Add --json option to the usage command: running builder
 [s1] reviewing
 [s1] review: approve (0 blocking, 0 minor)
-[s1] done ba363d52
+[s1] done 8d76581b
 
 Run: 20261109T182438Z-add-a-json-flag-to-orch-usage-that-print  status: done
 Branch: orch/20261109T182438Z-add-a-json-flag-to-orch-usage-that-print  Worktree: C:\Users\aidil\AppData\Local\orch\wt\orch\20261109T182438Z-add-a-json-flag-to-orch-usage-that-print
 step  status                tokens  tests       rounds  review   commit    title
-s1    done                  206514  pass        0       approve  ba363d52  Add --json option to the usage command
+s1    done                  206514  pass        0       approve  8d76581b  Add --json option to the usage command
       tokens by role: builder=120257, reviewer=86257
       review (round 0): approve; 0 blocking, 0 minor
 Needs from you:

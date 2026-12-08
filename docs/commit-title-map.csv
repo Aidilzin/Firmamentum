@@ -1,0 +1,161 @@
+old_hash,new_hash,old_title,new_title
+d98bf23,e37b259,Phase 0: headless spike for claude and agy,chore(adapters): add phase 0 headless spike for claude and agy
+305bbaf,b113bf6,Add full plan,docs(docs): add full project plan
+95fe903,28fa726,"Phase 1: adapter layer, budget log, orch ask","feat(adapters): add adapter layer, budget log and orch ask"
+6d23615,2bf5f10,"Phase 2 step 0a/0b: binary stdin, CLI flag notes",fix(adapters): use binary stdin and document CLI flags
+f121a96,77c3285,Phase 2 step 0c: structured output field and schema fixtures,feat(planner): add structured output field and schema fixtures
+5add9f0,01499b3,"Phase 2: planner, plan schema, run storage, orch plan","feat(planner): add planner, plan schema, run storage and orch plan"
+4b0e195,ddf9a39,"Phase 3: builder, worktrees, orch exec/run/resume","feat(executor): add builder, worktrees and exec/run/resume commands"
+170e4e1,0a1d70c,Phase 3: real check notes,docs(docs): add phase 3 real-check notes
+564ee1d,28745fa,orch(s1): Version helper module,feat(cli): add version helper module
+3fc6c88,df8adc1,orch(s2): Add `orch version` typer command,feat(cli): add orch version command
+5a6890a,8f8e0c4,Merge orch run: orch version,chore(merge): merge orch run for orch version
+c00c423,513be8d,"Phase 4: reviewer, repair loop, approve/answer/merge","feat(review): add reviewer, repair loop and approve/answer/merge"
+384252c,5947cb9,Phase 4: notes and real-check output,docs(docs): add phase 4 notes and real-check output
+ba363d5,8d76581,orch(s1): Add --json option to the usage command,feat(cli): add --json option to usage command
+f0d8571,db02017,Merge orch run: Add a --json flag to orch usage that prints the summary as…,chore(merge): merge orch run for orch usage --json
+fffd772,8d25f7d,Phase 5a: router with fallbacks and cooldowns,feat(router): add router with fallbacks and cooldowns
+6875348,1b8fbe0,Phase 5a: parse /usage reset formats,feat(router): parse /usage reset formats
+8c8b7d3,20d7491,Phase 5b: live view (rich) and --hidden-tests,feat(cli): add rich live view and --hidden-tests option
+602e633,a7f4858,Phase 5b: practice repo script and config entry,chore(tooling): add practice repo script and config entry
+8524163,eea8431,Phase 5b: README and PLAN status,docs(docs): update README and PLAN status for phase 5b
+db65c19,f85bc12,"Phase 5b: hidden-test notes for reviewer and repair, repair rounds always counted, run token totals","feat(executor): add hidden-test notes, repair counts and token totals"
+3c09ec4,19168af,Phase 5b: orch diff shows uncommitted changes of stopped steps,feat(cli): show uncommitted changes of stopped steps in orch diff
+04eae5d,68920d1,"Phase 5b: practice repo, live view, docs",docs(docs): add phase 5b practice repo and live view notes
+b160a45,ab28230,"Phase 5b: add tzdata, record live view as tested",build(config): add tzdata dependency and mark live view tested
+7b9035d,4e126ef,Docs: polished README,docs(docs): polish README
+7bd2752,ae4503e,"Docs: archive original plan, add updated plan",docs(docs): archive original plan and add updated plan
+d3ebef1,53f9f8d,"Phase 6a: identity, theme, constellation view, orch doctor","feat(theme): add identity, theme, constellation view and orch doctor"
+32c8a4b,c2a2eff,"Phase 6a: singular step wording, shorter paths in doctor",fix(cli): use singular step wording and shorter paths in doctor
+bf26bf2,3e30c01,"Phase 6a: state word in constellation line, wrap long review issues; add Phase 6b brief","feat(theme): show state word, wrap review issues and add 6b brief"
+593d009,1523ebc,"Phase 6a: scout is opt-in, so a missing agy is only ! for it",fix(cli): treat missing agy as warning for opt-in scout in doctor
+5e7e261,bd6ba64,"Audit fixes: guard the worktree .git target, pin step HEAD, kill child on interrupt, exact Bash rule","fix(executor): guard worktree .git, pin HEAD and tighten bash rule"
+8f91756,8e187b0,Docs: Fable security audit,docs(docs): add Fable security audit
+6b09983,1e7981b,"Worker flags: --restricted --strict-mcp-config for claude, --sandbox for agy; record probe results",feat(adapters): add restricted claude and agy sandbox worker flags
+0fd3019,0843367,Docs: phase 6b plan,docs(docs): add phase 6b plan
+3283568,8e988fc,"Post-checks: config-driven protected, executes-later, dependency, migration and self-hosting rules (M3, L3, L4)",feat(executor): add config-driven post-check rules
+e8d9e9b,5b36eb8,"Worker and test-run env from an allow-list, per-repo env_passthrough, ANTHROPIC_* always dropped (M7)",feat(adapters): allow-list worker env and always drop ANTHROPIC_*
+de63c21,c9fef7b,Run orch's own git commit and merge without repo hooks or fsmonitor (M9),fix(executor): skip repo hooks and fsmonitor in orch git writes
+c8366f1,fac7200,"Detect rate limits only from stderr and structured error fields, never model text (M10)",fix(adapters): detect rate limits only from stderr and error fields
+fe6004d,6203c0c,"Reviewer retry on a fallback entry gets the full prompt, the bad output and the feedback (M4)",fix(review): pass full prompt and feedback on fallback reviewer retry
+d73aece,9e7c867,"agy reviewer is opt-in: allow_agy_reviewer (default false), router skips agy for the reviewer",feat(router): make agy reviewer opt-in via allow_agy_reviewer
+414c2ce,0f968aa,"README: security model and limits, updated safety table and config notes","docs(docs): document security model, safety table and config notes"
+2668bb5,7f590a3,Docs: hardening notes,docs(docs): add hardening notes
+0558fd4,54b9253,Protected words: add auth and payment back (whole-word match),fix(executor): restore whole-word auth and payment protected words
+dcbac7c,f73721d,"P1: run lock, os.replace retry, stale-run detection (H7, D6)","feat(runs): add run lock, os.replace retry and stale-run detection"
+ea478cd,f63477f,P2: resume at the stored phase; reset per-attempt fields on rebuild (H6),fix(executor): resume at stored phase and reset per-attempt fields
+ea4d1cc,2d74504,"P3: cancel token through run_process, router and executor; cancelled outcome (D1)",feat(executor): pass cancel token through run_process and router
+a8b1b28,4ef4ec4,"Commit crash recovery is bound to content, not the message",fix(executor): bind commit crash recovery to tree content
+ac56f13,5b2f053,P4a: typed events with frozen snapshots; executor emits them (D3),feat(events): add typed events with frozen snapshots in executor
+697a195,1239f69,Docs: sandbox design (Fable),docs(docs): add Fable sandbox design
+aa9cd3b,bd6f588,P4b: LiveView and RunView build from snapshots; _drive uses on_event (D3),refactor(cli): drive LiveView and RunView from frozen snapshots
+f3dc14b,a9f30a6,"P5.1: golden harness, literal Next: lines and status goldens (D4)",test(tests): add golden harness and status goldens
+3c206b2,3365934,"P5.2: goldens for plan, run and answer (plan)","test(tests): add goldens for plan, run and plan answer"
+622a28a,3bae871,"P5.3: goldens for exec, resume, approve, reject and answer --step","test(tests): add goldens for exec, resume, approve, reject and answer"
+901cbbf,4319881,"P5.4: goldens for diff, merge and clean","test(tests): add goldens for diff, merge and clean"
+1559bde,7a5622c,P5.4b: fix two display bugs (merge detail on one line; no empty header or () for an unstarted run),fix(cli): fix merge detail line and unstarted run header display
+f7747ce,b1bf4ec,P5.5: services.py with NextAction and next_actions; cli.next_commands is a wrapper (D4),refactor(services): add NextAction and next_actions service helper
+321054d,cda32f9,"P5.6: diff, merge and clean return data from services; the commands print (D4)","refactor(services): move diff, merge and clean logic into services"
+4b55bd1,4734267,P5.7: build_executor and drive in services; cli._drive and resume print (D4),refactor(services): move build_executor and drive into services
+5ebd672,5b70a3c,P5.8: plan_run and PlanResult in services; plan and run print (D4),refactor(services): move plan_run and PlanResult into services
+be8717d,b561aca,P5.9: answer_plan in services; a failed re-plan stays needs_input and request.md is written only on success (M11),fix(services): keep needs_input on failed answer_plan re-plan
+7d056e0,ecc2e05,"P5.10: Ctrl-C during planning gives the cancelled outcome (exit 130, no traceback)",fix(planner): return cancelled outcome on Ctrl-C during planning
+5ae80b0,3caa745,"P5.11: docs for the service layer, M11 and Ctrl-C during planning","docs(docs): document service layer, M11 and planning Ctrl-C"
+26d4b2f,3b44313,"P6.1: Session and RunContext, not wired in (D7); resolve_repo takes cwd",refactor(cli): add Session and RunContext and pass cwd to resolve_repo
+2e8d385,886ff8e,"P6.2: db_path threaded from planner, executor and services to the router (D7)","refactor(router): thread db_path from planner, executor and services"
+64c7244,8e96e3b,"P6.3: the CLI builds one Session per command and reads config, repo, theme and db path from it (D7)",refactor(cli): build one Session per command for config and paths
+f748653,e8ca691,P6.4: delete the theme global; views take the Session's theme or resolve their own (D7),refactor(theme): remove global theme and pass Session theme to views
+8e35412,5d995d5,P6.5: thread-safety tests for Session and RunContext; docs mark D7 done,test(tests): add thread-safety tests for Session and RunContext
+897e0ea,386c8f5,"runs, show, merge, status, diff and clean print ""Error: <message>"" and exit 2 on a broken config",fix(cli): print clean error and exit 2 on broken config
+f51579b,385fc9b,"Tests: auto-mark slow (git repo or executor) so ""-m 'not slow'"" is a 12 s quick loop",perf(tests): auto-mark git/executor tests slow for 12 s quick loop
+5dbdd86,d625c67,"Tests: pytest-xdist (dev) with --dist loadgroup; one file per worker, timing tests in one group; full suite 410 s -> 120 s with -n 4",perf(tests): add pytest-xdist with loadgroup for parallel test runs
+c089387,c43996a,Fix: case-insensitive protected paths on all OS,fix(executor): match protected paths case-insensitively on all OS
+ffea109,0fd30ca,"Docs: sandbox Phase 0 results; design adjusted (rsync, UV_LINK_MODE, UV_CACHE_DIR, measured numbers)",docs(docs): record sandbox phase 0 results and design updates
+9fd701f,4203b60,"Sandbox 1/7: config model (sandbox kind, image, limits); real repos get a placeholder ""off""",feat(config): add sandbox config model and off placeholders
+6e395cf,50110da,"Sandbox 2/7: orch.sandbox (pure argv builders, probe with 30 s ok-only cache, fail-closed require)","feat(sandbox): add argv builders, cached probe and fail-closed guard"
+9392014,26c0d3b,"Sandbox 3/7: fail closed; run, exec, resume, approve and answer refuse when Docker is missing",feat(sandbox): fail closed on run commands when Docker is missing
+15ae699,84900d9,"Sandbox 4/7: sandbox state in every run header, the status table and the run log","feat(cli): show sandbox state in run headers, status and logs"
+40843fa,623bc98,"Sandbox 5/7: orch doctor checks the Docker engine, the sandbox image and every repo with sandbox: off","feat(cli): check Docker, sandbox image and off repos in orch doctor"
+82a2a4a,9c85d65,"Sandbox 6/7: sandbox/Dockerfile and entry script, orch sandbox build and orch sandbox check","feat(sandbox): add Dockerfile, entry script and build/check commands"
+87f7b80,c10bf0c,Sandbox 7/7: README and design doc (Phase 1 done; what is and is not sandboxed yet),docs(docs): update README and sandbox design for phase 1
+e38ad8c,461aa85,"Sandbox Phase 2, 1/7: docker_run and docker_call seams, named containers instead of --rm, sweep and list_containers","feat(sandbox): add docker seams, named containers and orphan sweep"
+da8e1c7,bebe1dd,"Sandbox Phase 2, 2/7: run_tests tells a test failure from a container failure; entry script exits 96 and 97",feat(sandbox): distinguish test failures from container failures
+9d6fad8,21d90c7,"Sandbox Phase 2, 3/7: warm step runs on the base commit plus approved dependency files; 96 -> warm -> run again",feat(sandbox): warm venv from base commit plus approved deps
+c4375b7,3c6b3be,"Sandbox Phase 2, 4/7: the executor runs tests through the sandbox; container failures stop the run without repair; orphan sweep",feat(executor): run step tests in sandbox with orphan sweep
+f1baa3c,8cc6268,"Sandbox Phase 2, 5/7: orch sandbox test (with --probe), and orch doctor warns about leftover containers",feat(sandbox): add orch sandbox test --probe and doctor orphan check
+a9ab6b8,abbc388,"Sandbox Phase 2, 6/7: remove the sandbox: off placeholders from config.yaml; orch merge says its tests still run on the host",chore(config): remove sandbox: off placeholders and note host merge
+1fcd44b,aee1ea5,"Sandbox Phase 2, 7/7: README and design doc (Phase 2 done in code; exit-code table, warm source, orphans, hand checks pending)",docs(docs): update README and sandbox design for phase 2
+6f678ac,97b1655,"Sandbox Phase 2 fixes from the hand checks: strict probe drive check, real assertion in PROBE FAILED, symlink test accepts either refusal","fix(sandbox): tighten probe drive check, failure assert and symlinks"
+65c19b1,356d901,Sandbox Phase 2: record the hand-check results in the design doc,docs(docs): record sandbox phase 2 hand-check results
+3496d8d,df6f7b1,"Sandbox Phase 3, 1/6: workspace helpers for a merge candidate (merge-tree, commit-tree, detached worktree, ff-only)",feat(merge): add workspace helpers for merge candidates
+2bfe8ee,21fb7eb,"Sandbox Phase 3, 2/6: merge builds the candidate first, tests it on a temp worktree, fast-forwards only on a pass",feat(merge): test merge candidate in temp worktree before ff-only
+e0cb314,6a31699,"Sandbox Phase 3, 3/6: a docker repo tests the merge result in the container; sandbox: off says so; sandbox problems merge nothing",feat(merge): run docker repo merge tests inside sandbox container
+10cbab1,5bb1847,"Sandbox Phase 3, 4/6: the merge's warm step installs from your commit plus approved dependency files; a file merged from both sides is refused",feat(merge): warm merge venv from base plus approved dependency files
+34ffda1,2e64601,"Sandbox Phase 3, 5/6: the merge holds the run lock, replaces a leftover worktree, stops cleanly on Ctrl-C; orch doctor checks the git version","feat(merge): hold run lock, clean worktrees and check git in doctor"
+05f96f3,ca6e6ea,"Sandbox Phase 3, 6/6: README and design doc (Phase 3 done in code; hand checks pending)",docs(docs): update README and sandbox design for phase 3
+b5ab1c6,e6e1c98,Sandbox Phase 3: record the seven hand-check results in the design doc,docs(docs): record sandbox phase 3 hand-check results
+4f0a6c2,04602e4,"Sandbox Phase 3: cosmetic fixes from the hand checks (single full stop, word-boundary clip with an ellipsis, no sweep warning when the engine is down)","fix(merge): fix punctuation, truncation and down-engine sweep warning"
+def2876,4ff69f6,"Sandbox Phase 4, 1/6: run_tests(own_only) sweeps only its own containers; the escape probe gains a real host-file read",feat(sandbox): sweep own containers only and add host-read probe
+ac8d226,5095d9b,"Sandbox Phase 4, 2/6: the orch-test shim module (writer, tamper check, agent env, runner through sandbox.run_tests, calls.jsonl)","feat(sandbox): add orch-test shim writer, tamper check and runner"
+58d8485,74b8c5a,"Sandbox Phase 4, 3/6: AgentRequest.env_overrides, merged into claude's env case-insensitively; ANTHROPIC_* is refused","feat(adapters): add AgentRequest.env_overrides, refusing ANTHROPIC_*"
+abc94f9,2d9265e,"Sandbox Phase 4, 4/6: builder and repair run orch-test on docker repos (environment check, shim written and verified per call, containers swept on every way out)",feat(executor): run builder and repair via orch-test on docker repos
+e6da8bb,ce5c2b3,"Sandbox Phase 4, 5/6: role text says no extra arguments; sandboxed prompts tested",feat(executor): document no extra args in role prompts and test them
+cb9c4a9,5790578,"Sandbox Phase 4, 6/6: README security model and design doc for the orch-test shim (hand checks and the real check pending)",docs(docs): document orch-test shim in README and sandbox design
+a2391c2,6c540d6,Sandbox Phase 4: record the five hand checks and the one real check (docs only),docs(docs): record sandbox phase 4 hand checks and real check
+4e5fa16,2c56dbf,"Shell 1/10: add prompt_toolkit (>=3.0,<4) and its wcwidth dependency",build(shell): add prompt_toolkit and wcwidth dependencies
+d8e4d7b,b955aae,"Shell 2/10: skeleton (orch / orch shell open a prompt in a terminal; not a terminal still prints the home screen; history capped at 5,000; /help and /exit)",feat(shell): add interactive shell skeleton with history and /exit
+2b0c305,3f73566,Shell 3/10: ShellConsole (rich to ANSI with the current theme above the prompt; control characters in untrusted text shown as ^X; a test greps the shell package for direct printing),feat(shell): add ShellConsole with theme rendering and sanitization
+11342be,69b67e7,"Shell 4/10: idle toolbar (repo, run and status, 5h tokens, cooldowns, sandbox OFF in the warning colour; pure toolbar_text; numbers cached 30 s and refreshed after every command)",feat(shell): add idle toolbar with cached repo and token stats
+9e9061b,12d331d,"Shell 5/10: status, runs, usage, cooldowns, show and version return data (services) and lines (report.py); the one-shot commands only print; goldens unchanged",refactor(services): extract report formatting and quick command data
+6a67f76,b4953fc,"Shell 6/10: parse_line (quotes at the start of a word, no backslash escapes, flags anywhere, -- ends flags, ! refused, did-you-mean) and the registry types",feat(shell): add parse_line parser and command registry types
+f311222,06bdde3,"Shell 7/10: command table, session commands (/repo /use /model /theme /ascii /clear /help /exit), shell.json; the repo at launch is the configured repo you are in, else the remembered one","feat(shell): add command table, session commands and shell.json"
+eb6f2fb,b6a8d61,Shell 8/10: quick commands (/status /runs /show /diff /clean /usage /cooldowns /doctor /version /sandbox check) as thin printers over services and report; next steps print as slash commands; every rendered piece of text is cleaned (M12); sandbox check moved into services,feat(shell): add quick slash commands over services and report
+c38bf26,ee81686,"Shell 9/10: completion (command names, flags not used yet, run ids newest first, repos, waiting steps, role=model, directories, closed word sets; reads cached 3 s) and auto-suggest from history",feat(shell): add tab completion and history auto-suggest
+d7379fb,7187121,"Shell 10/10: README Shell section, docs/phase6b-notes.md (what was built, decisions, hand checks pending) and the plan's amendments after the sandbox work",docs(docs): add README shell section and phase 6b notes
+28164d8,3e6c729,"Look 1/7: theme frames (rounded, square, ascii), prompt mark, spinner frames, and the classic-console square-corner rule","feat(theme): add frame boxes, prompt mark and spinner frames"
+4f8fa17,32bdcf9,Look 2/7: framed welcome card printed by the shell at launch; the shell branch of the home screen is gone (one-shot home unchanged),feat(shell): add framed welcome card and drop home shell branch
+c32934e,54dcaae,"Look 3/7: RoundFrame container, status row with the activity slot (pure, trims by width), ShellSession.activity",feat(shell): add RoundFrame container and adaptive status row
+ae1977d,24509eb,"Look 4/7: bordered input box (inline Application with the rounded frame, placeholder, status row) replaces both PromptSessions; typed lines are echoed with a dim mark; ShellConsole.echo and .demon",feat(shell): add bordered inline InputBox replacing PromptSession
+96d5a44,a6ed8f8,"Look 5/7: slash menu under the input box (opens on /, arrows, Enter, Tab, Esc); Enter runs a highlighted command that needs no argument and fills in one that does; Spec.needs_argument",feat(shell): add slash command menu under input box
+0fb6578,0b7662b,"Look 6/7: fallback tests for the box and menu (square corners in the classic console, ASCII, NO_COLOR with no background or reverse video, narrow and tiny terminals)","test(shell): add fallback tests for classic console, ASCII and narrow"
+2a38b34,7d40b7b,"Look 7/7: README Shell section (card, box, slash menu keys, fallbacks), notes with decisions and the hand-check list, plan amendment for the run controller",docs(docs): update README and phase 6b notes for look and feel pass
+4b2ff81,f3705ae,"Fix 1: the shell clears the visible screen at launch (ui.clear_on_start, default true; scrollback kept) and ends with one dim line: orch closed, N commands, last run",feat(shell): clear visible screen at launch and print closing line
+86ac905,88cac5d,"Fix 2: ASCII mode never prints the middle dot: Theme.dot gives ""-"" (home screen, run rows, demon rows, completion notes, welcome card, closing line); long paths cut with ""...""; goldens regenerated (26 files, only ""·"" to ""-"") and a test that every golden is pure ASCII",fix(theme): replace middle dot with dash in ASCII mode and goldens
+7336db9,f938937,"Fix 3: with no theme set the shell asks the terminal for its background (OSC 11, 0.25 s) and picks dark or light; warns once when light is used on a dark background; unknown keeps dark",feat(shell): detect terminal background via OSC 11 for default theme
+35e2b2c,33e8d7e,"Follow-up a: clearing the screen sends ESC[2J ESC[H (cursor to the top line, scrollback untouched)",fix(shell): clear screen with ESC[2J ESC[H leaving scrollback intact
+257910f,e69d59a,"Follow-up b: after the OSC 11 query the console input is drained (answered, late or never), and the query is skipped in the classic PowerShell 5.1 console",fix(shell): drain input after OSC 11 and skip in classic PowerShell
+6780ba5,6aa51a7,"Continue 1/4: the transcript store (one jsonl file per shell and repo, repo in the first line, redaction of secrets, escapes and long lines, private scopes, newest-per-repo lookup, pruning)",feat(shell): add JSONL transcript store with redaction and pruning
+9035fb1,7225941,"Continue 2/4: the shell records its transcript (typed lines and printed text; /diff and /show bodies, agent text, /answer and /ask text and odd [y/N] answers are left out); ui.keep_transcript; a /repo switch starts that repo's transcript; same-second files never collide",feat(shell): wire transcript recording and private scopes into shell
+7556867,b394f4a,"Continue 3/4: orch -c / --continue (and orch shell -c): per-repo sessions, newest overall outside every repo with the repo named, current run restored, last 50 lines shown again and carried into the new transcript",feat(shell): add orch -c/--continue to resume previous shell session
+91eb2a1,adc5a19,"Continue 4/4: /forget, README (continuing a session, what is saved and never saved), notes with decisions and hand checks",feat(shell): add /forget command and transcript documentation
+840acd7,a4abbea,"Output fixes: ASCII separator is ""|"" (not a dash that reads as a range), the closing line shows the short run id, the first demon row of the home screen is labelled ""demons""; 26 goldens regenerated (only ""-"" to ""|"")",fix(theme): use pipe separator in ASCII mode and short run id on exit
+b30daea,b962152,"6b rest 1/9: docs: the 22 Nov TUI triage in PLAN.md, and the plan for the run controller and input features in phase6b-plan.md",docs(docs): add TUI triage to PLAN.md and run-controller plan
+36707f1,ddaae69,"6b rest 2/9: the shell keeps what it shows as Blocks (blocks.py); ShellConsole builds one per print, echo, replay and demon line, can defer writes to flush(); shell goldens in tests/golden/shell","feat(shell): add BlockLog, deferred console writes and shell goldens"
+7bab21d,f1978e7,"6b rest 3/9: multi-line input: Ctrl+J adds a line, Enter submits, a paste keeps its lines; later lines have a dim continuation mark in the box and in the echo",feat(shell): add multi-line input via Ctrl+J and continuation marks
+917b75a,20f6d21,"6b rest 4/9: Ctrl+R history search (the search row takes the status row's place; Enter accepts, Ctrl+G cancels), ghost text tests (off in questions)",feat(shell): add Ctrl+R history search and ghost-text tests
+d4e64c6,c13563b,6b rest 5/9: Ctrl+G opens the box text in $VISUAL/$EDITOR (Notepad by default); an editor that returns at once without changing the file keeps the text and warns (code --wait); temp file always deleted,feat(shell): add Ctrl+G external editor support with temp cleanup
+81003b6,8cdef32,"6b rest 6/9: ? on an empty line prints the key cheat sheet above the box (cheatsheet.py, goldens at 80 and 50 columns); /help mentions it",feat(shell): add ? key cheat sheet and goldens
+2c1b308,f8dd549,"6b rest 7/9: mono and high-contrast themes (a dark and a light variant each, chosen by the terminal's background); contrast_ratio and a 4.5:1 test; /theme and ui.theme accept them",feat(theme): add mono and high-contrast themes with contrast tests
+fbf5054,1fe30df,"6b rest 8/9: ui.reduced_motion (steady marker instead of the spinner, one redraw a second while a run works); ui.tab_title key added for the next commit",feat(shell): add ui.reduced_motion and ui.tab_title config keys
+1b721fd,7f797cc,"6b rest 9/9: terminal tab title (orch · repo; working, needs-you and stopping texts ready for the controller), written only when it changes and cleared on exit; ui.tab_title",feat(shell): add dynamic terminal tab title cleared on exit
+5fea63e,b8123bd,Pre-commit hook: a Claude Code PreToolUse hook runs the full suite before any git commit and blocks it on failure or timeout (tests the working tree; logs to %LOCALAPPDATA%/orch/hook.log),chore(tooling): add Claude Code pre-commit test hook
+c8c3244,353eb84,"Real-terminal test harness: tests/tty runs orch in a ConPTY at 100x30 (fake adapters, isolated LOCALAPPDATA, OSC 11 answered like Windows Terminal) with a pyte screen; 13 tests replace hand checks 1-5 (clear on launch, card/box/status, Ctrl+J, paste, Ctrl+R, ?, tab title, OSC 11, themes); pywinpty and pyte as dev dependencies",test(tests): add ConPTY real-terminal test harness with pyte
+f8738c2,c34e56e,"6b rest 10: atomic run-state writes (runs.atomic_write: temp + os.replace + retry) for meta.json, plan.json, planner_raw.json, scout.md and the answer_plan request.md rewrite; a failed write leaves the old file and no temp file","feat(runs): add atomic_write for run metadata, plans and requests"
+5ea3806,6e44220,"6b rest 11: services for ask, sandbox_test, answer_target, waiting_step and run_preview; report.merge_lines/ask_lines/sandbox_test_lines; events.Note (droppable); the one-shot commands use them with unchanged output","refactor(services): add run preview, ask and sandbox_test services"
+c8b043a,df43dc8,"6b rest 12: run controller core (shell/controller.py: one daemon worker per job writing only to an EventBuffer, main-thread pump, cancel/stop_now/press) and shell/runlines.py (event lines, progress); no UI yet",feat(shell): add RunController core and event line rendering
+3065a19,6d3786b,"6b rest 13: the box shows a running job (a 100 ms tick pumps the controller and prints above the box through in_terminal), the live status row in three widths (full/compact/minimal) with working, stopping, queued and needs-you states, tab title from the activity","feat(shell): show live running job, adaptive status row and tab title"
+c19ae94,17301b7,"6b rest 14: /run /plan /exec /resume /approve /answer /reject in the shell (shell/runcmds.py): preview and question first, refusals before the question, one job at a time on the controller; plan text private; result, stop panel and next commands on the main thread; ShellSession.get_adapter injectable",feat(shell): wire run/plan/exec/resume/approve/answer/reject in shell
+e8ae000,e4fcd8a,"6b rest 15: /merge (explicit [y/N], default No), /ask and /sandbox test as jobs on the controller; their lines come from report.merge_lines/ask_lines/sandbox_test_lines; agent text and test output are not recorded","feat(shell): wire /merge, /ask and /sandbox test onto run controller"
+e8dc2a5,844ae51,"6b rest 16: free text asks [r]un [p]lan [N]o (never runs unasked; Enter, Ctrl-C, Ctrl-D and typos are No); a refusal names /plan as the way that still works",feat(shell): prompt [r]un [p]lan [N]o before running free text
+4a8242f,a0335e0,"6b rest 17: stopping - Esc on an empty line and /stop, Ctrl-C once/twice/three times (the third kills every live child tree through process.kill_all_live and leaves with 130), /exit and Ctrl-D during a run ask first; status row says what the next Ctrl-C does; tty tests for all of it; cheat sheet gains the run keys","feat(shell): add Esc, /stop and triple Ctrl-C stop handling with tests"
+95390c8,e4cdb1c,"6b rest 18: input during a run - /status /stop /usage /cooldowns /help /theme /exit run at once, run-state commands are refused, the rest is queued and runs in order after the job (each with its own question); a stopped run keeps its queue; Up on an empty line pulls the newest back; /status reads the controller's last snapshot; tty tests for queue, refusal and immediate commands","feat(shell): queue busy input, refuse state changes and allow Up pull"
+da95ee1,7f93f0d,"6b rest 19: pauses - a job that ends awaiting approval or needing an answer rings the terminal once and leaves '! needs you: approve s2 . /approve' in the status row (compact and minimal forms) and the tab title until the run's state changes; done, failed and cancelled ring nothing; /approve continues in place; tty test",feat(shell): ring bell and show needs-you status on paused runs
+abc3f76,d0f998b,"6b rest 20: docs - README shell section (run commands, stopping, queue, pauses, themes, reduced motion, typing keys) and docs/phase6b-notes.md 'Run controller' with the decisions and the hand checks the harness cannot cover",docs(docs): document run controller in README and phase 6b notes
+2895bdf,848abb8,hook: put the commit hook in a job object that kills the test process tree when the hook exits (no orphaned pytest trees after a timeout),fix(tooling): contain commit hook in Windows job object
+0a7452b,82671d1,"Orphaned sandbox containers: every container carries orch.run and orch.pid; the third Ctrl-C removes the containers its shell started; shell launch and orch doctor remove containers whose orch process is gone or whose run is not executing, one line each",feat(sandbox): label containers with orch.pid and reap orphans
+4d13ac5,d22c900,"Ctrl+R: the box previews the match while searching (BufferControl preview_search was off, so it kept drawing the empty buffer and its placeholder); search_row golden updated, tty test asserts the preview",fix(shell): enable BufferControl preview_search for Ctrl+R
+88354fb,9daf7e5,"Tests: the shell test helper closes its pipe after the last key (out of input is EOF, read as Ctrl-D), so a session missing its /exit ends instead of hanging; five stale tests brought in line with the code",fix(tests): close helper pipe after last key; update five stale tests
+683a702,9d8f854,hook: give up and exit 2 before Claude Code kills the hook (a killed hook lets the commit through); tests ignore COLUMNS and LINES,fix(tooling): exit hook before Claude Code kills it; drop COLUMNS/LINES
+b189f2a,fa114b6,"chore(tooling): add AGENTS.md, rules and git pre-commit hook","chore(tooling): add AGENTS.md, rules and git pre-commit hook"
+2b3ce38,fa18f6a,"fix(tooling): fix job object DWORD, scrub test env and update suite time","fix(tooling): fix job object DWORD, scrub test env and update suite time"
+bb9cc9f,943fe1c,fix(shell): repaint on resize and reset debounce across transitions,fix(shell): repaint on resize and reset debounce across transitions

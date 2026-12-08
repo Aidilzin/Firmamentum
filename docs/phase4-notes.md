@@ -44,7 +44,7 @@ tests fail / review rejects -> repair -> checks -> retest -> full tests -> revie
 `uv run orch run "Add a --json flag to orch usage ..."` on this repo, planner opus, builder sonnet, reviewer opus, review on. Raw console output: `docs/phase4-real-run.txt`. Exit 0, not merged, not pushed.
 
 - **Plan**: 1 step, [s1] add `--json` option to `usage` in `src/orch/cli.py` + 2 tests in `tests/test_budget_cli.py`; no risk flags. Planner: 78,001 tokens.
-- **s1**: done, commit `ba363d52`. Builder 120,257 tokens (2 calls total incl. review; builder 9 turns, 163 s, $0.11 list). Full tests passed (131.6 s). No warnings.
+- **s1**: done, commit `8d76581b`. Builder 120,257 tokens (2 calls total incl. review; builder 9 turns, 163 s, $0.11 list). Full tests passed (131.6 s). No warnings.
 - **Review (opus, round 0)**: `approve`, 0 blocking, 0 minor issues. 86,257 tokens, 6 turns, 11 s, $0.26 list. It read the diff file via `--add-dir`.
 - **Repair rounds**: 0. Repair, retest, resume, approve and tests_removed paths were NOT exercised by the real run (only by fake-adapter tests).
 - **Tokens by role**: planner 78,001; builder 120,257; reviewer 86,257; repair 0. Total 284,515.

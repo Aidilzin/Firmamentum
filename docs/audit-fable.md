@@ -1,6 +1,6 @@
 # Security and architecture audit (Fable)
 
-11 Nov 2026 · branch `v2` at `593d009` · read-only audit, nothing in the repo was changed except this file.
+11 Nov 2026 · branch `v2` at `1523ebc` · read-only audit, nothing in the repo was changed except this file.
 
 ## Summary
 

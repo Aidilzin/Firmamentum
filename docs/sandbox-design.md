@@ -1,6 +1,6 @@
 # Sandbox design for C1
 
-12 Nov 2026 · branch `v2` at `a8b1b28` · design only, no code was changed and no model call was made.
+12 Nov 2026 · branch `v2` at `4ef4ec4` · design only, no code was changed and no model call was made.
 Follows `docs/audit-fable.md` (C1), `docs/probe-results.md` and `docs/hardening-notes.md`.
 
 ## Recommendation in short
@@ -35,7 +35,7 @@ All read-only commands; no credential file was opened.
 | `C:\projects` ACL | `Authenticated Users: Modify`, inherited | A second local user could read **and write** `C:\projects\orch`, hooks included (matters for option 3) |
 | Worktree root ACL | `%LOCALAPPDATA%\orch`: you, SYSTEM, Administrators only | A second local user could not reach the worktrees at all |
 | Your account | member of Administrators (UAC split token) | Nothing here needs elevation except option 3's setup |
-| orch source | Windows-only branches in `runlock.py`, `process.py`, `workspace.py`, `budget.py`, `doctor.py`; 4 platform mentions in `tests/` | orch's own suite has never run on Linux. Phase 0: 529 of 531 pass on Linux, 1 skip (Windows file sharing), 1 failure (case-sensitive protected paths, fixed in `c089387`) |
+| orch source | Windows-only branches in `runlock.py`, `process.py`, `workspace.py`, `budget.py`, `doctor.py`; 4 platform mentions in `tests/` | orch's own suite has never run on Linux. Phase 0: 529 of 531 pass on Linux, 1 skip (Windows file sharing), 1 failure (case-sensitive protected paths, fixed in `c43996a`) |
 
 ## The login problem (why "put claude in the box" is not the first step)
 
