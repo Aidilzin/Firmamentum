@@ -49,8 +49,8 @@ def contain() -> None:
     class Basic(ctypes.Structure):
         _fields_ = [
             ("a", ctypes.c_int64), ("b", ctypes.c_int64), ("LimitFlags", wintypes.DWORD),
-            ("c", ctypes.c_size_t), ("d", ctypes.c_size_t), ("e", ctypes.DWORD),
-            ("f", ctypes.c_ssize_t), ("g", ctypes.DWORD), ("h", ctypes.DWORD),
+            ("c", ctypes.c_size_t), ("d", ctypes.c_size_t), ("e", wintypes.DWORD),
+            ("f", ctypes.c_ssize_t), ("g", wintypes.DWORD), ("h", wintypes.DWORD),
         ]
 
     class IoCounters(ctypes.Structure):

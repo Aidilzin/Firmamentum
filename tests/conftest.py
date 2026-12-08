@@ -2,9 +2,9 @@ import os
 
 import pytest
 
-# The size of the terminal is part of what the shell prints (it wraps at it). A terminal that exports COLUMNS and LINES (Claude Code does,
-# 80x45, for its hooks) must not change what a test sees: shutil.get_terminal_size reads them before it asks the console.
-for _name in ("COLUMNS", "LINES"):
+# Tests must not inherit terminal-wrapper sizing/type (COLUMNS, LINES, TERM=dumb) or git-hook
+# variables (GIT_DIR, GIT_INDEX_FILE, etc.) from the shell that runs pytest.
+for _name in [k for k in os.environ if k in ("COLUMNS", "LINES", "TERM") or k.startswith("GIT_")]:
     os.environ.pop(_name, None)
 
 import git_helpers
