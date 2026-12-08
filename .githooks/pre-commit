@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+HOOK_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if ! command -v uv >/dev/null 2>&1; then
+    echo "Commit blocked: 'uv' not found on PATH." >&2
+    exit 1
+fi
+exec uv run --no-project python "$HOOK_DIR/pre_commit_tests.py"

@@ -470,3 +470,22 @@ def test_a_commit_made_by_the_agent_stops_the_step(env):
     assert out.status == "failed"
     st = load_meta(run_dir)["steps"]["s1"]
     assert st["status"] == "failed" and st["stage"] == "git_state_changed" and st["commit"] is None
+
+
+def test_executor_commit_skips_repo_pre_commit_hook(env, tmp_path):
+    """Even when the repo configures `core.hooksPath .githooks` with a failing pre-commit hook, orch's own executor commits skip it."""
+    repo, setup, executor = env
+    marker = tmp_path / "pre-commit-ran.txt"
+    hooks_dir = repo / ".githooks"
+    hooks_dir.mkdir()
+    hook = hooks_dir / "pre-commit"
+    hook.write_text(f"#!/bin/sh\necho ran > '{marker.as_posix()}'\nexit 1\n", encoding="utf-8", newline="\n")
+    git(repo, "add", ".githooks/pre-commit")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "add failing pre-commit hook")
+    git(repo, "config", "core.hooksPath", ".githooks")
+    run_dir, rr = setup(plan=good_plan(steps=[step("s1")]))
+    ex, _ = executor(run_dir, rr, [edit({"src/s1.py": "a = 1\n"})])
+    out = ex.start()
+    assert out.status == "done"
+    assert load_meta(run_dir)["steps"]["s1"]["commit"]
+    assert not marker.exists()
