@@ -133,6 +133,15 @@ class TtyShell:
             self.send(ch)
             time.sleep(per_key)
 
+    def resize(self, rows: int, cols: int) -> None:
+        """Resize the pseudo-console and the emulator. pyte does not re-wrap what is on the screen the way Windows Terminal does, so
+        the stale wrapped rows of a real resize cannot be seen here; what this shows is what orch draws after the resize."""
+        self._pty.setwinsize(rows, cols)
+        with self._lock:
+            self.screen.resize(rows, cols)
+            self.rows, self.cols = rows, cols
+            self._last_output = time.monotonic()
+
     def alive(self) -> bool:
         return self._pty.isalive()
 

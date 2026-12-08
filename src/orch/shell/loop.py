@@ -16,7 +16,7 @@ from .complete import OrchCompleter
 from .cheatsheet import cheat_sheet
 from .console import ShellConsole
 from .dispatch import dispatch, during_run, refusal
-from .inputbox import InputBox, LeaveNow
+from .inputbox import InputBox, LeaveNow, REPAINT_RESERVE
 from . import resume as resume_mod
 from .parse import parse_line
 from .registry import REGISTRY
@@ -154,15 +154,28 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
         box = InputBox(shell, CappedFileHistory(shell.history_path), OrchCompleter(shell))
         controller = RunController(console, shell)
         shell.controller = controller
-        box.console = console
-        box.pump = lambda: (controller.pump(), retitle())
-        box.notify = lambda text: console.line(text, "warning")
-        box.show_sheet = lambda: console.print(cheat_sheet(session.theme))
-
         def retitle() -> None:
             cfg = session.config_or_none
             if cfg is None or cfg.ui.tab_title:
                 console.set_title(title_text(shell.repo_label(), title_state(shell), session.theme))
+
+        def pump_job(*, in_box: bool) -> bool:
+            """Pump the controller and retitle. When a job ends, reset any pending resize debounce:
+            inside the box return True so `_tick` repaints via `in_terminal`; outside, repaint now."""
+            was_active = controller.active
+            controller.pump()
+            retitle()
+            if was_active and not controller.active and box.resize.reset():
+                if in_box:
+                    return True
+                rows = get_app_session().output.get_size().rows
+                console.repaint(max(1, rows - REPAINT_RESERVE))
+            return False
+
+        box.console = console
+        box.pump = lambda: pump_job(in_box=True)
+        box.notify = lambda text: console.line(text, "warning")
+        box.show_sheet = lambda: console.print(cheat_sheet(session.theme))
 
         def confirm(question: str) -> bool:
             try:
@@ -265,7 +278,7 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             return True
 
         while True:
-            controller.pump()  # a job that worked while a command ran: show it before the next box opens
+            pump_job(in_box=False)  # a job that worked while a command ran: show it before the next box opens
             console.flush()
             if not drain_queue():
                 break
@@ -289,6 +302,7 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             console.flush()
             shell.invalidate()  # a command may have changed the run, the tokens or the cooldowns
             shell.record_run()
+        box.resize.reset()  # leaving the shell: discard any pending debounce without clearing the screen
         cfg = session.config_or_none
         if cfg is None or cfg.ui.tab_title:
             console.clear_title()

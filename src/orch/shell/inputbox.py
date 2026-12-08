@@ -38,6 +38,7 @@ from .state import ShellSession
 from .toolbar import pt_style, status_row
 
 PLACEHOLDER = "type / for commands"
+REPAINT_RESERVE = 6  # rows left free for the box (three rows), its status row and the menu's first rows when the screen is repainted
 
 
 class _Placeholder(Processor):
@@ -50,6 +51,40 @@ class _Placeholder(Processor):
         if ti.lineno == 0 and not ti.document.text:
             return Transformation([*ti.fragments, (self.get_style(), self.get_text())])
         return Transformation(ti.fragments)
+
+
+class ResizeWatch:
+    """Notices a changed terminal width and says, once the width has held still for `debounce` seconds, that the screen needs a
+    repaint. The terminal re-wraps what is on the screen when the width changes, and the box only erases the rows it drew."""
+
+    def __init__(self, debounce: float = 0.15) -> None:
+        self.debounce = debounce
+        self.width: int | None = None
+        self.changed_at = 0.0
+        self.dirty = False
+
+    def touch(self, now: float) -> None:
+        """The terminal said it was resized (prompt_toolkit's own resize handling, which also catches a drag that ends at the
+        width it began at: the width alone would show no change)."""
+        self.changed_at, self.dirty = now, True
+
+    def poll(self, width: int, now: float, ready: bool = True) -> bool:
+        """True once per resize (`ready` False holds it back: a question is open)."""
+        if self.width is None:
+            self.width = width
+        elif width != self.width:
+            self.width, self.changed_at, self.dirty = width, now, True
+        if self.dirty and ready and now - self.changed_at >= self.debounce:
+            self.dirty = False
+            return True
+        return False
+
+    def reset(self) -> bool:
+        """Clear any pending debounced resize and return True if one was pending."""
+        was_dirty = self.dirty
+        self.changed_at = 0.0
+        self.dirty = False
+        return was_dirty
 
 
 class LeaveNow(Exception):
@@ -77,6 +112,7 @@ class InputBox:
         self.notices: list[str] = []  # what the box could not say itself; the loop points `notify` at the console
         self.notify: Callable[[str], None] = self.notices.append
         self.show_sheet: Callable[[], None] = lambda: None  # `?` on an empty line; the loop points it at the console
+        self.resize = ResizeWatch()
 
     @property
     def theme(self) -> Theme:
@@ -305,27 +341,50 @@ class InputBox:
         )
         app.ttimeoutlen, app.timeoutlen = (0.05 if self.job_active() else self.ttimeoutlen), self.timeoutlen  # a lone Esc must stop a run quickly
         app.refresh_interval = self.refresh_seconds(self.shell.activity is not None)
+        redraw_after_resize = app._on_resize
+
+        def on_resize() -> None:
+            self.resize.touch(self.clock())
+            redraw_after_resize()
+
+        app._on_resize = on_resize  # type: ignore[method-assign] # the signal handler (Unix) and the size poll (Windows) both call it
         apps.append(app)
         self.app = app
-        return app.run(pre_run=lambda: app.create_background_task(self._tick(app, buffer)))
+        try:
+            result = app.run(pre_run=lambda: app.create_background_task(self._tick(app, buffer, plain)))
+        except BaseException:
+            if not plain:
+                self.resize.reset()
+            raise
+        if not plain and self.resize.reset() and self.console is not None:
+            self.console.repaint(max(1, app.output.get_size().rows - REPAINT_RESERVE))
+        return result
 
     TICK_S = 0.1  # how often a running job is pumped while the box is open
 
-    async def _tick(self, app: Application, buffer: Buffer) -> None:
+    async def _tick(self, app: Application, buffer: Buffer, plain: bool = False) -> None:
         """While the box is open, show what a running job produced: pump it (every write is deferred), then print it above the
         box in one go (`in_terminal` erases the box, the text is written, the box is drawn again under it)."""
         while True:
             await asyncio.sleep(self.TICK_S)
-            if self.pump is None or self.console is None:
+            if self.console is None:
                 continue
-            self.console.defer = True
-            try:
-                self.pump()
-            finally:
-                self.console.defer = False
-            app.refresh_interval = self.refresh_seconds(self.shell.activity is not None)
-            app.ttimeoutlen = 0.05 if self.job_active() else self.ttimeoutlen
-            if self.console.pending:
+            size = app.output.get_size()
+            repaint = self.resize.poll(size.columns, self.clock(), ready=not plain)  # never during a question: it waits for the next box
+            job_ended_repaint = False
+            if self.pump is not None:
+                self.console.defer = True
+                try:
+                    job_ended_repaint = self.pump() is True  # controller.pump() returns int line count; only bool True requests repaint
+                finally:
+                    self.console.defer = False
+                app.refresh_interval = self.refresh_seconds(self.shell.activity is not None)
+                app.ttimeoutlen = 0.05 if self.job_active() else self.ttimeoutlen
+            if repaint or job_ended_repaint:
+                async with in_terminal():  # the box is erased, the screen cleared and the newest blocks printed fresh, the box drawn under them
+                    self.console.repaint(max(1, size.rows - REPAINT_RESERVE))
+                app.invalidate()
+            elif self.console.pending:
                 async with in_terminal():
                     self.console.flush()
                 app.invalidate()  # idle ticks draw nothing at all: the status row redraws by `refresh_interval` while a job works
