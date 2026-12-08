@@ -61,7 +61,7 @@ def test_list_containers_reads_label_and_status(fake_docker):
     assert got[0].status.startswith("Up") and got[1].status.startswith("Exited")
     argv = fake_docker.calls[0]
     assert argv[:5] == ["docker", "ps", "-a", "--filter", "label=orch.run"]
-    assert argv[argv.index("--format") + 1] == '{{.ID}}|{{.Label "orch.run"}}|{{.Status}}'
+    assert argv[argv.index("--format") + 1] == '{{.ID}}|{{.Label "orch.run"}}|{{.Status}}|{{.Label "orch.pid"}}'
 
 
 def test_list_containers_raises_when_the_engine_cannot_answer(fake_docker):

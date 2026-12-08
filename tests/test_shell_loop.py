@@ -1,5 +1,6 @@
 """The shell loop, driven by a pipe: no terminal, no real CLI."""
 
+import time
 from datetime import datetime
 
 import pytest
@@ -30,7 +31,8 @@ def test_ctrl_c_clears_the_line_and_the_loop_goes_on(tmp_path):
 def test_unknown_command_and_free_text(tmp_path):
     said = drive(make_session(tmp_path), "/nope\rmake slugify keep digits\r/exit\r")
     assert "Unknown command /nope." in said[0]
-    assert "later step" in said[1]
+    assert "refusing to run" in said[1]  # a task needs a repo with a test command: refused before any question
+    assert "/plan <task> still works" in said[2]
 
 
 def test_empty_line_is_ignored(tmp_path):
@@ -122,3 +124,13 @@ def test_the_closing_line_names_the_last_run_and_its_status(tmp_path):
     farewell: list[str] = []
     drive(s, "/exit\r", farewell=farewell)
     assert farewell == ["orch closed | 1 command | last run 20261121T1556 paused\n"]  # the short id, as in the status bar
+
+
+def test_a_session_missing_its_exit_ends_when_the_input_runs_out(tmp_path):
+    """The helper closes the pipe after the last key: EOF is read as Ctrl-D, so a test that forgot /exit does not hang."""
+    session = make_session(tmp_path)
+    session.set_repo("demo")
+    for keys in ("/version\r", "/run fix the bug\r", "/run fix the bug\r\r"):  # the last two end inside a [y/N] question
+        start = time.monotonic()
+        drive(session, keys)
+        assert time.monotonic() - start < 5, keys
