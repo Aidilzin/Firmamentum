@@ -71,20 +71,28 @@ def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool
     its /exit fails on what it asserts instead of hanging."""
     chunks = [(0.0, keys)] if isinstance(keys, str) else keys
     said: list[str] = []
+    errors: list[BaseException] = []
     with create_pipe_input() as pipe:
         pipe.send_text(chunks[0][1])
 
         def feed() -> None:
-            for delay, text in chunks[1:]:
-                time.sleep(delay)
-                pipe.send_text(text)
-            pipe.close()  # out of input is EOF, read as Ctrl-D: a session that is missing its /exit ends instead of waiting for ever
+            try:
+                try:
+                    for delay, text in chunks[1:]:
+                        time.sleep(delay)
+                        pipe.send_text(text)
+                finally:
+                    pipe.close()  # out of input is EOF, read as Ctrl-D: a session that is missing its /exit ends instead of waiting for ever
+            except BaseException as e:  # noqa: BLE001 - raised again on the test's own thread
+                errors.append(e)
 
         feeder = threading.Thread(target=feed, daemon=True)
         feeder.start()
         sink = echoes if echoes is not None else []
         run_shell(session, input=pipe, output=DummyOutput(), write=said.append, show_home=show_home, echo_write=sink.append, clear=clear, detect=detect, continue_session=continue_session, title_write=titles.append if titles is not None else None, get_adapter=get_adapter)
         feeder.join(timeout=5)
+    if errors:
+        raise errors[0]
     if said and said[-1].startswith("orch closed"):
         last = said.pop()
         if farewell is not None:

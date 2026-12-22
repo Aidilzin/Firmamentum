@@ -180,22 +180,30 @@ def test_reset_on_job_end_inside_box_repaints_via_tick(tmp_path, monkeypatch):
     release = threading.Event()
     clears: list[int] = []
 
+    errors: list[BaseException] = []
+
     def feed(pipe):
-        # Wait until the box is open, then start a job, trigger a resize, let the job end while box stays open
-        deadline = time.monotonic() + 5
-        while not created and time.monotonic() < deadline:
-            time.sleep(0.02)
-        box = created[0]
-        box.shell.controller.start(Job(label="ask", work=lambda ctx: (started.set(), release.wait(5), "ok")[2]))
-        started.wait(timeout=5)
-        box.resize.poll(100, 0.0)
-        box.resize.poll(80, 1.0)  # dirty; 60 s debounce will NOT elapse
-        release.set()  # job ends while InputBox.read() / _tick() is open
-        deadline = time.monotonic() + 5
-        while not clears and time.monotonic() < deadline:
-            time.sleep(0.05)
-        pipe.send_text("/exit\r")
-        pipe.close()
+        try:
+            try:
+                # Wait until the box is open, then start a job, trigger a resize, let the job end while box stays open
+                deadline = time.monotonic() + 5
+                while not created and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                box = created[0]
+                box.shell.controller.start(Job(label="ask", work=lambda ctx: (started.set(), release.wait(5), "ok")[2]))
+                started.wait(timeout=5)
+                box.resize.poll(100, 0.0)
+                box.resize.poll(80, 1.0)  # dirty; 60 s debounce will NOT elapse
+                release.set()  # job ends while InputBox.read() / _tick() is open
+                deadline = time.monotonic() + 5
+                while not clears and time.monotonic() < deadline:
+                    time.sleep(0.05)
+            finally:  # whatever happened above: without these run_shell() waits for ever
+                release.set()
+                pipe.send_text("/exit\r")
+                pipe.close()
+        except BaseException as e:  # noqa: BLE001 - raised again on the test's own thread
+            errors.append(e)
 
     with create_pipe_input() as pipe:
         t = threading.Thread(target=feed, args=(pipe,), daemon=True)
@@ -203,6 +211,8 @@ def test_reset_on_job_end_inside_box_repaints_via_tick(tmp_path, monkeypatch):
         run_shell(make_session(tmp_path), input=pipe, output=DummyOutput(), write=lambda _: None, show_home=False, clear=lambda: clears.append(1))
         t.join(timeout=5)
 
+    if errors:
+        raise errors[0]
     assert len(clears) == 1  # `_tick` -> `pump_job(in_box=True)` repainted on job end
     assert not created[0].resize.dirty
     assert not created[0].resize.poll(80, 5.0)  # next poll does not double-repaint

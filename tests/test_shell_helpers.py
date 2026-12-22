@@ -6,7 +6,7 @@ import time
 import pytest
 from prompt_toolkit.renderer import Renderer
 
-from shell_helpers import make_session, no_real_cli, type_into_box  # noqa: F401
+from shell_helpers import drive, make_session, no_real_cli, type_into_box  # noqa: F401
 
 
 def hide_screen(monkeypatch, times: float) -> list[int]:
@@ -23,6 +23,11 @@ def hide_screen(monkeypatch, times: float) -> list[int]:
 
     monkeypatch.setattr(Renderer, "last_rendered_screen", property(screen))
     return hidden
+
+
+def test_drive_raises_what_went_wrong_on_its_side_thread_and_still_ends_the_shell(tmp_path):
+    with pytest.raises(TypeError):
+        drive(make_session(tmp_path), [(0.0, ""), ("not a number", "")])  # the side thread's sleep fails
 
 
 def test_a_screen_that_is_missing_for_a_moment_is_waited_for(tmp_path, monkeypatch):
