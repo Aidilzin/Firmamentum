@@ -149,6 +149,23 @@ def screen_lines(screen, columns: int) -> list[str]:
     return ["".join(screen.data_buffer[y][x].char for x in range(columns)).rstrip() for y in range(rows)]
 
 
+SCREEN_WAIT_S = 2.0
+
+
+def wait_for_screen(box, timeout_s: float = SCREEN_WAIT_S):
+    """The box's last rendered screen. prompt_toolkit has none for a moment during every full redraw, and while it prints
+    above the box, so wait for one instead of reading it once."""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        app = getattr(box, "app", None)
+        screen = app.renderer.last_rendered_screen if app else None
+        if screen is not None:
+            return screen
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"the input box had no rendered screen for {timeout_s:g} s")
+        time.sleep(0.01)
+
+
 def type_into_box(session: Session, typed: str, final: str = "\r", size: tuple[int, int] = (24, 80), setup=None, wait: float = 0.4, plain: bool = False):
     """Open one input box on a pipe, type `typed`, wait until it has drawn, copy its screen, then send `final`.
     Returns (what read() returned or the exception it raised, the screen's lines, the raw output text)."""
@@ -166,6 +183,7 @@ def type_into_box(session: Session, typed: str, final: str = "\r", size: tuple[i
     raw = io.StringIO()
     out = Vt100_Output(raw, lambda: Size(*size), term="xterm", default_color_depth=ColorDepth.TRUE_COLOR, enable_cpr=False)
     shots: list[list[str]] = []
+    errors: list[BaseException] = []
     shell = ShellSession(session)
     box = InputBox(shell, InMemoryHistory(), OrchCompleter(shell))
     box.ttimeoutlen = 0.05
@@ -174,11 +192,16 @@ def type_into_box(session: Session, typed: str, final: str = "\r", size: tuple[i
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=out):
 
         def feed() -> None:
-            time.sleep(0.2)
-            pipe.send_text(typed)
-            time.sleep(wait)
-            shots.append(screen_lines(box.app.renderer.last_rendered_screen, size[1]))
-            pipe.send_text(final)
+            try:
+                try:
+                    time.sleep(0.2)
+                    pipe.send_text(typed)
+                    time.sleep(wait)
+                    shots.append(screen_lines(wait_for_screen(box), size[1]))
+                finally:
+                    pipe.send_text(final)  # whatever happened above: without it read() waits for ever
+            except BaseException as e:  # noqa: BLE001 - raised again on the test's own thread
+                errors.append(e)
 
         t = threading.Thread(target=feed, daemon=True)
         t.start()
@@ -187,4 +210,6 @@ def type_into_box(session: Session, typed: str, final: str = "\r", size: tuple[i
         except BaseException as e:  # KeyboardInterrupt and EOFError are results here
             result = e
         t.join(timeout=5)
+    if errors:
+        raise errors[0]
     return result, shots[0] if shots else [], raw.getvalue()
