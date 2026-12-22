@@ -385,7 +385,9 @@ def _planning(fn, *args, **kw) -> services.PlanResult:
 def _drive(target, run_dir: Path, cfg, action: str = "start", plain: bool = False, hidden_tests: Path | None = None,
            theme=None, db_path: Path | None = None, **kw) -> None:  # fmt: skip
     theme = theme or resolve_theme()
-    view = make_view(plain, typer.echo, {r: es[0].label for r, es in cfg.roles.items()}, theme)
+    ui_cfg = getattr(cfg, "ui", None)
+    view = make_view(plain, typer.echo, {r: es[0].label for r, es in cfg.roles.items()}, theme,
+                     reduced_motion=bool(ui_cfg and ui_cfg.reduced_motion))  # fmt: skip
     ex = services.build_executor(target, run_dir, cfg, lambda name: get_adapter(AgentName(name)), log=view.log,
                                  on_event=view.on_event if view.live else None, hidden_tests=hidden_tests, db_path=db_path)  # fmt: skip
     previous = _install_sigint(ex)

@@ -1,0 +1,9 @@
+  # Maxwell > Read src/practice/text.py
+  # Maxwell > Edit src/practice/text.py
+  # Maxwell > Bash orch-test
+*---@---.  step 2 of 3 | running | Keep digits
+
+# Maxwell   building s2                 sonnet | <T>
+  * Maxwell forging s2 . Bash orch-test . 2/3 . <T> . Ctrl-C stop
+
+total 20,000 tokens | run: executing | <T>

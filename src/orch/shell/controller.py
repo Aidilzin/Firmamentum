@@ -18,9 +18,8 @@ from typing import Any, Callable
 
 from .. import events as ev
 from ..events import CallActivity, EventBuffer
-from ..theme import DEMON_VERBS
-from .runlines import Line, Progress, event_lines, progress_for
-from .toolbar import Activity
+from ..live import Activity, Progress, activity_of, follow
+from .runlines import Line, event_lines
 
 Done = Callable[[Any], None]
 
@@ -167,15 +166,9 @@ class RunController:
             self.shell.run_id = event.run_id_set
         if event.meta:
             self.latest = event.meta
-        new = progress_for(event, self.progress)
-        call = self.latest_call
-        if isinstance(event, ev.AgentActivity):
-            call = (event.role, f"{event.tool} {event.target}".strip())
-        elif isinstance(event, (ev.StepStarted, ev.PhaseChanged, ev.AgentFinished)):
-            call = None  # that call is over
-        if call != self.latest_call or (new is not None and new != self.progress):
-            self.latest_call = call
-            self.progress = new or self.progress
+        progress, call = follow(event, self.progress, self.latest_call)
+        if (progress, call) != (self.progress, self.latest_call):
+            self.progress, self.latest_call = progress, call
             self._refresh_activity()
         lines = event_lines(event, self._seen)
         for line in lines:
@@ -187,23 +180,14 @@ class RunController:
         if self.job is None:
             self.shell.activity = None
             return
-        p = self.progress
-        if p:
-            role, phase = p.role, f"{p.word} {p.step}" if p.step else p.word
-        elif self.job.title or self.job.label in NO_DEMON_JOBS:  # one call with no demon, or orch's own work
+        if self.job.title or self.job.label in NO_DEMON_JOBS:  # one call with no demon, or orch's own work
             role, phase = "", self.job.title or self.job.label
         else:
             role, phase = self._initial_role, self.job.label
-        latest = ""
-        working = p is not None or self.job.label in ("plan", "run")  # a demon is at work: its verb is shown
-        if self.latest_call is not None:
-            caller, latest = self.latest_call
-            if caller in DEMON_VERBS:
-                role, working = caller, True
-        self.shell.activity = Activity(
-            role, phase, self._started_at, p.index if p else 0, p.of if p else 0, p.step if p else None,
-            "stopping" if self.presses else "working", len(self.queue), self.presses,
-            verb=DEMON_VERBS.get(role, "") if working else "", latest=latest,
+        self.shell.activity = activity_of(
+            self.progress, self.latest_call, started=self._started_at, role=role, phase=phase,
+            working=self.job.label in ("plan", "run"),  # a demon is at work from the start: its verb is shown
+            state="stopping" if self.presses else "working", queued=len(self.queue), presses=self.presses,
         )  # fmt: skip
 
     def _print(self, line: Line) -> None:

@@ -15,9 +15,11 @@ from typing import Callable
 from rich.console import Console, Group
 from rich.live import Live
 from rich.panel import Panel
+from rich.style import Style
 from rich.text import Text
 
-from .events import Meta, RunEvent, freeze
+from .events import AgentActivity, Meta, RunEvent, freeze
+from .live import ActivityLine, Call, Progress, activity_of, activity_runs, follow
 from .runs import run_tokens
 from .sandbox import OFF_WARNING
 from .theme import Theme, demon_label, resolve_theme
@@ -125,7 +127,7 @@ def footer(view: RunView, theme: Theme) -> Text:
     )
 
 
-def render_rich(view: RunView, theme: Theme, with_footer: bool = True) -> Group:
+def render_rich(view: RunView, theme: Theme, with_footer: bool = True, activity: Text | None = None) -> Group:
     parts: list = [constellation(view, theme)] if view.steps else []
     banner = sandbox_line(view, theme)
     if banner is not None:
@@ -133,6 +135,8 @@ def render_rich(view: RunView, theme: Theme, with_footer: bool = True) -> Group:
     lines = demon_lines(view, theme)
     if lines:
         parts += ["", *lines] if parts else lines
+    if activity is not None:
+        parts.append(activity)
     if with_footer:
         parts += ["", footer(view, theme)] if parts else [footer(view, theme)]
     return Group(*parts)
@@ -226,15 +230,16 @@ class PlainView:
 
 
 class LiveView(PlainView):
-    """rich live constellation; log lines are printed above it.
+    """rich live constellation; log lines and the demons' tool calls are printed above it.
 
-    State is ONE immutable pair `(frozen snapshot, step times)`, replaced by a single assignment. rich's refresh thread
-    builds the RunView from whatever pair it reads, so no lock is needed and no dict is shared with the executor."""
+    State is immutable values, each replaced by a single assignment: the pair `(frozen snapshot, step times)`, and
+    `(progress, newest tool call)` for the activity row. rich's refresh thread draws from whatever it reads, so no lock is
+    needed and no dict is shared with the executor."""
 
     live = True
 
     def __init__(self, first_entries: dict[str, str], console: Console | None = None,
-                 clock: Callable[[], float] = time.monotonic, theme: Theme | None = None):  # fmt: skip
+                 clock: Callable[[], float] = time.monotonic, theme: Theme | None = None, reduced_motion: bool = False):  # fmt: skip
         self.theme = theme or resolve_theme()  # not super().__init__: `echo` here is a method, not an attribute
         self._seen: set[str] = set()
         self.console = console or Console()
@@ -242,7 +247,12 @@ class LiveView(PlainView):
         self.clock = clock
         self.t0 = clock()
         self._state: tuple[Meta, dict[str, tuple[float, float | None]]] = (freeze({}), {})
-        self._live = Live(get_renderable=self._render, console=self.console, refresh_per_second=4, transient=False)
+        self.reduced_motion = reduced_motion
+        self._doing: tuple[Progress | None, Call | None] = (None, None)
+        self._closed = False  # the last frame has no activity row: nothing is at work any more
+        self.refresh_per_second = 1 if reduced_motion else 6  # 6: the pace of the spinner
+        self._live = Live(get_renderable=self._render, console=self.console, refresh_per_second=self.refresh_per_second,
+                          transient=False)  # fmt: skip
 
     @property
     def meta(self) -> Meta:
@@ -256,7 +266,21 @@ class LiveView(PlainView):
         snap, times = self._state
         now = self.clock()
         elapsed = {sid: ((t[1] if t[1] is not None else now) - t[0]) for sid, t in times.items()}
-        return render_rich(build_run_view(snap, self.first_entries, elapsed, elapsed_total=now - self.t0), self.theme)
+        view = build_run_view(snap, self.first_entries, elapsed, elapsed_total=now - self.t0)
+        return render_rich(view, self.theme, activity=self._activity_row(snap, now))
+
+    def _activity_row(self, snap: Meta, now: float) -> Text | None:
+        """The same words as the shell's status row, while a step is running. Ctrl-C is what stops a one-shot run."""
+        progress, call = self._doing
+        running = any(st.get("status") == "running" for st in (snap.get("steps") or {}).values())
+        if self._closed or progress is None or not running:
+            return None
+        activity = activity_of(progress, call, started=self.t0)
+        runs = activity_runs(activity, self.theme, now, self.reduced_motion, self.console.width, stop_hint="Ctrl-C stop")
+        row = Text("  ", no_wrap=True, overflow="crop")
+        for text, colour, bold in runs:
+            row.append(text, style=Style(color=colour or None, bold=bold))
+        return row
 
     def _apply(self, snap: Meta) -> None:
         _, old = self._state
@@ -271,7 +295,11 @@ class LiveView(PlainView):
         self._state = (snap, times)
 
     def on_event(self, ev: RunEvent) -> None:
-        self._apply(ev.meta)  # already frozen; the refresh thread does the drawing
+        self._doing = follow(ev, *self._doing)
+        if ev.meta:
+            self._apply(ev.meta)  # already frozen; the refresh thread does the drawing
+        if isinstance(ev, AgentActivity) and not ev.quiet:  # quiet: part of a burst, which "+N more" counts
+            self.console.print(ActivityLine(lambda: self.theme, ev.role, ev.tool, ev.target, ev.more))
 
     def on_update(self, meta: dict) -> None:
         """Old entry point: takes its own frozen copy, so the caller's dict is never kept or iterated."""
@@ -282,6 +310,7 @@ class LiveView(PlainView):
         return self
 
     def __exit__(self, *exc) -> None:
+        self._closed = True
         self._live.stop()  # stop() draws the final frame
 
     def show_stop(self, status: str, step_id: str | None, message: str, meta: dict, next_cmds: list[str]) -> None:
@@ -291,8 +320,9 @@ class LiveView(PlainView):
         self.console.print(render_stop_panel(info, status, self.theme))
 
 
-def make_view(plain: bool, echo: Callable[[str], None], first_entries: dict[str, str], theme: Theme | None = None) -> PlainView:
+def make_view(plain: bool, echo: Callable[[str], None], first_entries: dict[str, str], theme: Theme | None = None,
+              reduced_motion: bool = False) -> PlainView:  # fmt: skip
     """Live view only on a terminal and when --plain is not given."""
     if plain or not is_interactive():
         return PlainView(echo, theme)
-    return LiveView(first_entries, theme=theme)
+    return LiveView(first_entries, theme=theme, reduced_motion=reduced_motion)
