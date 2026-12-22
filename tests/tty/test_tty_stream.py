@@ -149,3 +149,20 @@ def test_the_screen_settles_once_the_job_is_over(tty, tmp_path):
     s.wait_for("Which database?")
     s.settle()  # no key was pressed: the box must stop redrawing by itself
     standing(s, status="needs you: answer")
+
+
+@pytest.mark.parametrize("cols", [48, 40])
+def test_the_cost_question_can_be_read_in_a_narrow_window_and_enter_means_no(tty, tmp_path, cols):
+    s = tty(env={"ORCH_TTY_FAKE": "stream", "ORCH_TTY_GATE": str(tmp_path / "gate")}, size=(30, cols))
+    s.wait_for_prompt()
+    s.type("/run add storage")
+    s.send("\r")
+    s.wait_for("[y/N]")
+    s.settle()
+    text = " ".join(s.text().split())
+    for part in ("Laplace (opus) plans", "Maxwell (sonnet) builds", "Loschmidt (opus) reviews", "About 150k to 300k tokens.",
+                 "This plans and builds with the models above and uses plan quota. [y/N]"):  # fmt: skip
+        assert part in text
+    s.send("\r")
+    s.wait_for("Nothing was spent.")
+    assert "Laplace ▸" not in s.text()  # no call was made

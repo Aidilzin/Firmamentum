@@ -206,3 +206,34 @@ def test_at_an_approval_stop_the_row_shows_the_real_run_status_without_a_key(tmp
     _, screen, _ = type_into_box(session, "", setup=setup, size=(24, 130), wait=2.0)  # no key until the screen was copied
     row = next(line for line in screen if "needs you: approve s1" in line)
     assert before == ["planned"] and "awaiting_approval" in row and "planned" not in row
+
+
+# ---- questions in a narrow window ----
+
+
+def _question(title):
+    def setup(box, shell):
+        real = box.read
+        box.read = lambda *a, **kw: real(*a, plain=True, title=title, **kw)
+
+    return setup
+
+
+RUN_QUESTION = "This plans and builds with the models above and uses plan quota. [y/N]"
+
+
+@pytest.mark.parametrize("columns", [48, 40])
+@pytest.mark.parametrize("title", [RUN_QUESTION, "Run this task? [r]un  [p]lan  [N]o", "Merge into the current branch if the tests pass? Never pushes. [y/N]"])
+def test_a_question_too_long_for_the_edge_is_wrapped_above_the_box(tmp_path, columns, title):
+    result, screen, _ = type_into_box(unicode_session(tmp_path), "", final="y\r", setup=_question(title), size=(24, columns))
+    top = next(i for i, line in enumerate(screen) if line.startswith("╭"))
+    assert result == "y" and "too small" not in "\n".join(screen)
+    asked = " ".join(screen[:top]) if top else screen[0]
+    assert " ".join(asked.split()).count(" ".join(title.split())) == 1  # every word of it, once
+    assert screen[top + 1].startswith("│ ›") and screen[top + 2].startswith("╰")
+
+
+def test_a_question_moves_into_the_edge_when_it_fits_exactly(tmp_path):
+    for columns, above in ((len(RUN_QUESTION) + 4, False), (len(RUN_QUESTION) + 3, True)):
+        _, screen, _ = type_into_box(unicode_session(tmp_path), "", setup=_question(RUN_QUESTION), size=(24, columns))
+        assert screen[0].startswith("╭") != above and "too small" not in "\n".join(screen)

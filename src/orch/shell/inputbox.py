@@ -10,6 +10,7 @@ Everything that depends on the theme is read on every render, so /theme and /asc
 from __future__ import annotations
 
 import asyncio
+import textwrap
 import time
 from typing import Callable
 
@@ -28,6 +29,7 @@ from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl
 from prompt_toolkit.widgets import SearchToolbar
 from prompt_toolkit.layout.processors import AppendAutoSuggestion, BeforeInput, Processor, Transformation, TransformationInput
 from prompt_toolkit.styles import DynamicStyle, Style
+from prompt_toolkit.utils import get_cwidth
 
 from ..theme import Theme
 from . import editor
@@ -238,7 +240,8 @@ class InputBox:
     # ---- the one entry point ----
     def read(self, mark: str | None = None, *, title: str = "", plain: bool = False) -> str:
         """One line from the box. `mark` replaces the `›` (the continuation line uses `…`). `plain` is for a question: no
-        completion, no suggestions, nothing stored in the command history; `title` is then shown in the top edge."""
+        completion, no suggestions, nothing stored in the command history; `title` is then shown in the top edge, or wrapped above the
+        box when the window is too narrow for it."""
         apps: list[Application] = []
 
         def accept(buff: Buffer) -> bool:
@@ -274,8 +277,20 @@ class InputBox:
         menu_open = Condition(lambda: not is_searching() and bool(self._sync(buffer)))
         status = Window(FormattedTextControl(self._status), height=Dimension(min=reserve), dont_extend_height=True)
         menu = Window(FormattedTextControl(lambda: self._menu(buffer)), height=Dimension(min=reserve), dont_extend_height=True)
+
+        def columns() -> int:
+            return get_app().output.get_size().columns
+
+        def title_fits() -> bool:
+            return get_cwidth(title) + 4 <= columns()  # a space on each side of it and the two corners
+
+        def wrapped_title() -> list[tuple[str, str]]:
+            return [(pt_style(self.theme, "text"), "\n".join(textwrap.wrap(title, max(1, columns() - 1))))]
+
+        question = Window(FormattedTextControl(wrapped_title), dont_extend_height=True)
         root = HSplit([
-            round_frame(window, lambda: self.theme, lambda: title),
+            ConditionalContainer(question, filter=Condition(lambda: not title_fits())),
+            round_frame(window, lambda: self.theme, lambda: title if title_fits() else ""),
             ConditionalContainer(menu, filter=menu_open),
             ConditionalContainer(status, filter=~menu_open & ~is_searching),
             search,
