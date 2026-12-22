@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tests/: docker_s
 
 from orch import cli, sandbox  # noqa: E402
 from orch.shell import state as shell_state  # noqa: E402
-from orch.adapters.base import AgentResult, ErrorKind  # noqa: E402
+from orch.adapters.base import AgentResult, AgentStreamEvent, ErrorKind  # noqa: E402
 from orch.adapters.fake import FakeAdapter  # noqa: E402
 from docker_sim import DockerSim  # noqa: E402
 
@@ -38,12 +38,31 @@ class StubbornAdapter(FakeAdapter):
 ASKING_PLAN = {"goal": "Add storage", "assumptions": [], "needs_input": True, "question": "Which database?", "test_command": "pytest -q", "steps": []}
 
 
+class StreamingAdapter(FakeAdapter):
+    """ORCH_TTY_FAKE=stream: a planner that reports a tool call every ORCH_TTY_GAP seconds until the file named by
+    ORCH_TTY_GATE exists, then asks a question. It also says words of its own, which must never be shown."""
+
+    def run(self, request):
+        gate, gap = Path(os.environ["ORCH_TTY_GATE"]), float(os.environ.get("ORCH_TTY_GAP", "0.2"))
+        report = request.on_event or (lambda event: None)
+        report(AgentStreamEvent("assistant_text", text="SENTINEL-WORDS"))
+        for i in range(100_000):
+            if request.cancel is not None and request.cancel.wait(gap):
+                return AgentResult(agent=self._agent, ok=False, error_kind=ErrorKind.CANCELLED, text="")
+            report(AgentStreamEvent("tool_use", tool=("Read", "Edit", "Grep")[i % 3], target=f"src/file_{i}.py"))
+            if gate.exists():
+                break
+        return AgentResult(agent=self._agent, ok=True, error_kind=ErrorKind.OK, structured=ASKING_PLAN, session_id="p", total_tokens=70)
+
+
 def make_adapter(name):
     name = getattr(name, "value", name)  # the one-shot commands pass an enum, the shell a string
     if os.environ.get("ORCH_TTY_FAKE") == "block":
         return BlockingAdapter(agent_name=name)
     if os.environ.get("ORCH_TTY_FAKE") == "ask":  # a planner that needs an answer: the run pauses for you
         return FakeAdapter([AgentResult(agent=name, ok=True, error_kind=ErrorKind.OK, structured=ASKING_PLAN, session_id="p", total_tokens=70)] * 3, agent_name=name)
+    if os.environ.get("ORCH_TTY_FAKE") == "stream":
+        return StreamingAdapter(agent_name=name)
     if os.environ.get("ORCH_TTY_FAKE") == "stubborn":
         return StubbornAdapter(agent_name=name)
     return FakeAdapter(text=os.environ.get("ORCH_TTY_REPLY", "PONG"), agent_name=name)
