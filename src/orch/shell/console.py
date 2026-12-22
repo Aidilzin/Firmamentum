@@ -10,7 +10,6 @@ The one-shot CLI is unchanged."""
 from __future__ import annotations
 
 import io
-import re
 import shutil
 from contextlib import nullcontext
 from typing import Callable, ContextManager
@@ -24,24 +23,9 @@ from rich.segment import Segment
 from rich.table import Table
 from rich.text import Text
 
-from ..theme import Theme, demon_name
+from ..theme import Theme, demon_name, safe
 from .blocks import BlockLog
 from .transcript import Transcript
-
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")  # everything but \n and \t
-
-
-def _mark(m: re.Match) -> str:
-    c = ord(m.group())
-    if c < 0x20:
-        return "^" + chr(c + 64)
-    return "^?" if c == 0x7F else f"\\x{c:02x}"
-
-
-def safe(text: str) -> str:
-    """`text` with control characters made visible. CRLF is a line end; a lone CR (it can overwrite a line) is shown as ^M."""
-    return _CONTROL.sub(_mark, text.replace("\r\n", "\n"))
-
 
 class _Clean:
     """Renders `inner` and makes every piece of text safe. A renderable built by orch itself (the run header, the doctor list)

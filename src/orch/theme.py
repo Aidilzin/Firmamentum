@@ -7,6 +7,7 @@ A background colour is never set: the terminal keeps its own.
 from __future__ import annotations
 
 import os
+import re
 import sys
 from dataclasses import dataclass
 from typing import Mapping
@@ -120,6 +121,38 @@ BOXES: dict[str, tuple[str, str, str, str, str, str]] = {
 SPINNER_FRAMES = ("·", "✧", "✦", "✧")  # a slow twinkle
 SPINNER_ASCII = (".", "+", "*", "+")
 PROMPT_MARK = ("›", ">")  # unicode, ascii
+ACTIVITY_ARROW = ("▸", ">")  # between a demon and the tool it used
+
+DEMON_VERBS = {"planner": "charting", "scout": "surveying", "builder": "forging", "reviewer": "weighing", "repair": "mending"}
+CREST_CHARS = 3  # the bright part that glides along the live verb
+CREST_SPEED = 6  # characters a second, the pace of the spinner
+CREST_BLEND = 0.35  # from the demon's colour towards white (towards black on a light background)
+
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")  # everything but \n and \t
+_LINE_BREAKS = re.compile("[\n\t\u2028\u2029]")
+
+
+def _mark(m: re.Match) -> str:
+    c = ord(m.group())
+    if c < 0x20:
+        return "^" + chr(c + 64)
+    return "^?" if c == 0x7F else f"\\x{c:02x}"
+
+
+def safe(text: str) -> str:
+    """`text` with control characters made visible. CRLF is a line end; a lone CR (it can overwrite a line) is shown as ^M."""
+    return _CONTROL.sub(_mark, text.replace("\r\n", "\n"))
+
+
+def one_line(text: str) -> str:
+    """`safe(text)` kept to one line: a newline, a tab and the Unicode line separators become spaces."""
+    return _LINE_BREAKS.sub(" ", safe(text))
+
+
+def blend(color: str, toward: str, amount: float) -> str:
+    """The `#RRGGBB` colour `amount` (0 to 1) of the way from `color` to `toward`."""
+    a, b = (int(color[i : i + 2], 16) for i in (1, 3, 5)), (int(toward[i : i + 2], 16) for i in (1, 3, 5))
+    return "#" + "".join(f"{round(x + (y - x) * amount):02X}" for x, y in zip(a, b))
 
 
 def all_glyphs() -> str:
@@ -128,6 +161,7 @@ def all_glyphs() -> str:
         + "".join(u for u, _, _ in SYMBOLS.values())
         + "".join(BOXES["rounded"])
         + PROMPT_MARK[0]
+        + ACTIVITY_ARROW[0]
     )
 
 
@@ -207,6 +241,33 @@ class Theme:
     def spinner(self, i: int) -> str:
         frames = SPINNER_ASCII if self.ascii else SPINNER_FRAMES
         return frames[i % len(frames)]
+
+    # the live view
+    @property
+    def light(self) -> bool:
+        """True when the palette is one that is drawn on a light background."""
+        return self.palette in (LIGHT, MONO_LIGHT, HC_LIGHT)
+
+    def verb(self, role: str) -> str:
+        return DEMON_VERBS.get(role, "")
+
+    def activity_arrow(self) -> str:
+        return ACTIVITY_ARROW[1] if self.ascii else ACTIVITY_ARROW[0]
+
+    def crest(self, attr: str) -> str:
+        return blend(self.hex(attr), "#000000" if self.light else "#FFFFFF", CREST_BLEND)
+
+    def shimmer(self, text: str, attr: str, now: float, still: bool = False) -> list[tuple[str, str, bool]]:
+        """`text` as (piece, "#RRGGBB" or "", bold) runs, with a brighter, bold crest that glides along it. `still` (reduced
+        motion) gives one plain run. Without colour the crest is only bold. The background is never set."""
+        base = self.hex(attr) if self.color else ""
+        if still or not text:
+            return [(text, base, False)]
+        head = int(now * CREST_SPEED) % (len(text) + CREST_CHARS)
+        start, end = max(0, head - CREST_CHARS + 1), min(len(text), head + 1)
+        crest = self.crest(attr) if self.color else ""
+        runs = [(text[:start], base, False), (text[start:end], crest, True), (text[end:], base, False)]
+        return [run for run in runs if run[0]]
 
     # symbols
     def sym(self, key: str) -> str:
