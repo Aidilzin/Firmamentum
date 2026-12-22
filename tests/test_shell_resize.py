@@ -164,7 +164,7 @@ def test_reset_on_job_end_inside_box_repaints_via_tick(tmp_path, monkeypatch):
     from orch.shell import inputbox as ib_mod
     from orch.shell.controller import Job
     from orch.shell.loop import run_shell
-    from shell_helpers import make_session
+    from shell_helpers import _one_thread_at_a_time, make_session
 
     created: list[ib_mod.InputBox] = []
     real_init = ib_mod.InputBox.__init__
@@ -206,6 +206,7 @@ def test_reset_on_job_end_inside_box_repaints_via_tick(tmp_path, monkeypatch):
             errors.append(e)
 
     with create_pipe_input() as pipe:
+        _one_thread_at_a_time(pipe)
         t = threading.Thread(target=feed, args=(pipe,), daemon=True)
         t.start()
         run_shell(make_session(tmp_path), input=pipe, output=DummyOutput(), write=lambda _: None, show_home=False, clear=lambda: clears.append(1))

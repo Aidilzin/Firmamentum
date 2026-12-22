@@ -53,9 +53,12 @@ class Script:
         from prompt_toolkit.output import DummyOutput
 
         from orch.shell import run_shell
+        from shell_helpers import _one_thread_at_a_time
 
         errors = []
         with create_pipe_input() as pipe:
+            _one_thread_at_a_time(pipe)
+
             def feed():
                 try:
                     for item in steps:

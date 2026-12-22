@@ -61,6 +61,24 @@ def make_session(tmp_path, repos: dict[str, str] | None = None, cwd=None, repo_o
     return Session(config_path=cfg, cwd=cwd or tmp_path, db_path=tmp_path / "usage.db", ascii_=True, **kw)
 
 
+EOF_GRACE_S = 2.0  # how long the shell has to leave after the last key before drive() closes the pipe
+
+
+def _one_thread_at_a_time(pipe) -> None:
+    """A test types from its own thread while prompt_toolkit's key-flush timer reads the same, unlocked, key parser."""
+    lock = threading.RLock()
+
+    def locked(method):
+        def call(*args):
+            with lock:
+                return method(*args)
+
+        return call
+
+    for name in ("send_text", "read_keys", "flush_keys", "close"):
+        setattr(pipe, name, locked(getattr(pipe, name)))
+
+
 def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool = False, echoes: list[str] | None = None,
           farewell: list[str] | None = None, clear=None, detect=None, continue_session=False, titles: list[str] | None = None, get_adapter=None) -> list[str]:  # fmt: skip
     """Type `keys` (use \r for Enter) into the shell; returns what it wrote, one string per console print. The echoed
@@ -72,7 +90,9 @@ def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool
     chunks = [(0.0, keys)] if isinstance(keys, str) else keys
     said: list[str] = []
     errors: list[BaseException] = []
+    left = threading.Event()  # set when run_shell has returned
     with create_pipe_input() as pipe:
+        _one_thread_at_a_time(pipe)
         pipe.send_text(chunks[0][1])
 
         def feed() -> None:
@@ -82,14 +102,20 @@ def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool
                         time.sleep(delay)
                         pipe.send_text(text)
                 finally:
-                    pipe.close()  # out of input is EOF, read as Ctrl-D: a session that is missing its /exit ends instead of waiting for ever
+                    # Out of input is EOF, read as Ctrl-D: a session that is missing its /exit ends instead of waiting for ever.
+                    # Not closed at once: prompt_toolkit 3.0.53 raises when its key-flush timer reads an Enter from a closed pipe.
+                    if not left.wait(EOF_GRACE_S):
+                        pipe.close()
             except BaseException as e:  # noqa: BLE001 - raised again on the test's own thread
                 errors.append(e)
 
         feeder = threading.Thread(target=feed, daemon=True)
         feeder.start()
         sink = echoes if echoes is not None else []
-        run_shell(session, input=pipe, output=DummyOutput(), write=said.append, show_home=show_home, echo_write=sink.append, clear=clear, detect=detect, continue_session=continue_session, title_write=titles.append if titles is not None else None, get_adapter=get_adapter)
+        try:
+            run_shell(session, input=pipe, output=DummyOutput(), write=said.append, show_home=show_home, echo_write=sink.append, clear=clear, detect=detect, continue_session=continue_session, title_write=titles.append if titles is not None else None, get_adapter=get_adapter)
+        finally:
+            left.set()
         feeder.join(timeout=5)
     if errors:
         raise errors[0]
@@ -198,6 +224,7 @@ def type_into_box(session: Session, typed: str, final: str = "\r", size: tuple[i
     if setup:
         setup(box, shell)
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=out):
+        _one_thread_at_a_time(pipe)
 
         def feed() -> None:
             try:
