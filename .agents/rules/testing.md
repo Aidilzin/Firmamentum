@@ -20,5 +20,5 @@ description: Test suite layout, pytest markers (slow, tty, timing), shell pipe/C
 ## Pre-Commit and Merge Gates
 - `.githooks/pre-commit` runs `.githooks/pre_commit_tests.py`:
   1. Fails closed immediately if there are unstaged changes (`git diff --quiet`) or non-ignored untracked files (`git ls-files --others --exclude-standard`), so the gate tests **exactly** what is being committed.
-  2. Runs `uv run pytest -q -n 4` (~5.5 min; measured 312 to 330 s) inside a Windows Job Object with file-backed output (no pipes) and a 540 s timeout (`ORCH_HOOK_TIMEOUT_S` override). Any failure, timeout, or hook error exits non-zero.
+  2. Runs `uv run pytest -q -n 4` (about 4.5 to 5.5 minutes) inside a Windows Job Object with file-backed output (no pipes) and a 540 s timeout (`ORCH_HOOK_TIMEOUT_S` override). Any failure, timeout, or hook error exits non-zero.
 - **Merge commits do not run the pre-commit gate** (`orch merge` runs the repo's full test suite itself before moving the target branch).

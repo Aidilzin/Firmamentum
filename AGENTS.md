@@ -27,7 +27,7 @@ Personal Python 3.12 CLI that orchestrates two official coding CLIs as worker ag
   ```bash
   uv run pytest -q -m "not slow"
   ```
-- **Full suite** (runs in `.githooks/pre-commit` before every commit; ~5.5 min):
+- **Full suite** (runs in `.githooks/pre-commit` before every commit; about 4.5 to 5.5 minutes):
   ```bash
   uv run pytest -q -n 4
   ```
