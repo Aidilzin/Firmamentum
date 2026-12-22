@@ -118,11 +118,13 @@ def clean(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Con
     target = shell.session.repo(_repo_arg(cmd))
     r = services.clean_run(target, _run_dir(shell, cmd))
     if not r.executed:
-        console.line("Nothing to clean: the run was never executed.")
+        console.line("The run was never executed." if r.streams else "Nothing to clean: the run was never executed.")
     elif r.removed:
         console.line(f"Removed worktree {r.worktree}; branch {r.branch} kept.")
     else:
         console.line("No worktree to remove.")
+    if r.streams:
+        console.line(r.streams_line)
     return True
 
 

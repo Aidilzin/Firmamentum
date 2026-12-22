@@ -686,11 +686,13 @@ def clean(
     target = _repo_or_exit(ctx.obj, repo)
     r = _or_exit(services.clean_run, target, _find_or_exit(target, run_id))
     if not r.executed:
-        typer.echo("Nothing to clean: the run was never executed.")
+        typer.echo("The run was never executed." if r.streams else "Nothing to clean: the run was never executed.")
     elif r.removed:
         typer.echo(f"Removed worktree {r.worktree}; branch {r.branch} kept.")
     else:
         typer.echo("No worktree to remove.")
+    if r.streams:
+        typer.echo(r.streams_line)
 
 
 if __name__ == "__main__":

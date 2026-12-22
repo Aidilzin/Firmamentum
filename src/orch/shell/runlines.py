@@ -20,6 +20,7 @@ class Line:
     text: str
     attr: str | None = None  # a palette attribute for a `line`
     role: str | None = None  # the demon of a `demon` line
+    record: bool = True  # False: a `line` the transcript never gets
 
 
 @dataclass(frozen=True)
@@ -54,7 +55,7 @@ def progress_for(event: ev.RunEvent, previous: Progress | None) -> Progress | No
 def event_lines(event: ev.RunEvent, seen: set[str]) -> list[Line]:
     """The lines an event adds to the screen. `seen` is the set of demons already named (the first mention shows the role)."""
     if isinstance(event, ev.Note):
-        return [Line("line", demonize(event.text, seen), "dim")]
+        return [Line("line", demonize(event.text, seen), "dim", record=event.record)]
     if isinstance(event, ev.Show):
         return [Line("private" if event.private else "line", event.text)] if event.text else []
     if isinstance(event, ev.StepStarted):

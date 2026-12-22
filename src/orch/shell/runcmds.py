@@ -114,7 +114,8 @@ def start_plan_and_exec(shell: ShellSession, console: ShellConsole, task: str, p
     get_adapter = shell.get_adapter
 
     def work(ctx: JobContext) -> JobResult:
-        r = services.plan_run(task, p.target, p.cfg, get_adapter, scout=scout, cancel=ctx.cancel, db_path=p.db_path)
+        r = services.plan_run(task, p.target, p.cfg, get_adapter, scout=scout, cancel=ctx.cancel, db_path=p.db_path,
+                              activity=ctx.activity)
         ctx.show("", run_id=r.run_dir.name)  # the run exists now: it is the current one
         if r.outcome.plan is None or r.outcome.plan.needs_input or not execute:
             return JobResult(r.run_dir, plan=r, summary=not execute)
@@ -138,7 +139,7 @@ def _execute(ctx: JobContext, shell: ShellSession, p: Prepared, run_dir: Path, a
     """Drive the executor on the worker thread. A refusal (a stopped Docker, a wrong state) is the result, not an exception."""
     try:
         ex = services.build_executor(p.target, run_dir, p.cfg, shell.get_adapter, log=ctx.log, on_event=ctx.on_event,
-                                     hidden_tests=p.hidden_tests, cancel=ctx.cancel, db_path=p.db_path)  # fmt: skip
+                                     hidden_tests=p.hidden_tests, cancel=ctx.cancel, db_path=p.db_path, notice=ctx.notice)  # fmt: skip
         ctx.attach(ex)
         result.outcome = services.drive(ex, action, **kw)
     except services.ServiceError as e:
@@ -223,7 +224,8 @@ def answer_cmd(shell: ShellSession, cmd: Command, console: ShellConsole, confirm
         get_adapter = shell.get_adapter
 
         def plan_work(ctx: JobContext) -> JobResult:
-            r = services.answer_plan(p.target, p.cfg, run_dir, text, get_adapter, cancel=ctx.cancel, db_path=p.db_path)
+            r = services.answer_plan(p.target, p.cfg, run_dir, text, get_adapter, cancel=ctx.cancel, db_path=p.db_path,
+                                     activity=ctx.activity)
             return JobResult(run_dir, plan=r, summary=True)
 
         shell.controller.start(Job("answer", plan_work, lambda res: present(shell, console, res, p), run_id=run_dir.name))
@@ -350,7 +352,10 @@ def ask_cmd(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: C
     agent, prompt, model = agents[0], cmd.text, (models[0] if models else None)
 
     def work(ctx: JobContext):
-        r = services.ask(agent, prompt, model=model, cwd=p.target.path, db_path=p.db_path, get_adapter=shell.get_adapter, cancel=ctx.cancel)
+        listener = ctx.activity("ask", "")
+        r = services.ask(agent, prompt, model=model, cwd=p.target.path, db_path=p.db_path, get_adapter=shell.get_adapter,
+                         cancel=ctx.cancel, on_event=listener)
+        listener.flush()
         return CallResult(report.ask_lines(r), private=True, ok=r.ok)
 
     _call_job(shell, console, "ask", work)

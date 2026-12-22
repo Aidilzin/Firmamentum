@@ -12,7 +12,10 @@ import time
 from collections import deque
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Callable, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Mapping
+
+if TYPE_CHECKING:
+    from .adapters.base import AgentStreamEvent
 
 Meta = Mapping[str, Any]
 
@@ -111,6 +114,7 @@ class Note(RunEvent):
     """One line of the executor's log (a rate-limit pause, a fallback hop, ...), kept in order with the events. Droppable."""
 
     text: str
+    record: bool = True  # False: shown, never written to the shell transcript (it came out of an agent's stream)
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,3 +236,24 @@ class ActivityThrottle:
             return []
         held, self._held = self._held, 0
         return [(*self._latest, False, held)]
+
+
+class CallActivity:
+    """The `on_event` of one agent call: its tool calls go to `report` (throttled), its notices to `notice`. The agent's
+    words and its result are not passed on. `flush()` when the call has ended. Used from the thread that makes the call."""
+
+    def __init__(self, report: Callable[[str, str, bool, int], None] | None = None, notice: Callable[[str], None] | None = None):
+        self.report, self.notice = report, notice
+        self.throttle = ActivityThrottle()
+
+    def __call__(self, event: AgentStreamEvent) -> None:
+        if event.kind == "tool_use" and self.report is not None:
+            for item in self.throttle.add(event.tool, event.target):
+                self.report(*item)
+        elif event.kind == "notice" and self.notice is not None:
+            self.notice(event.text)
+
+    def flush(self) -> None:
+        if self.report is not None:
+            for item in self.throttle.flush():
+                self.report(*item)

@@ -219,6 +219,12 @@ class ShellConsole:
         self.log.add("demon", (grid,), recorded=False, role=role)
         self._show(self._write, self.render(grid))  # not recorded: it is what an agent said
 
+    def aside(self, text: str, attr: str | None = None) -> None:
+        """Like `line`, but never written to the transcript: text that came out of an agent's stream."""
+        shown = Text(safe(text), style=self.theme.style(attr) if attr else "")
+        self.log.add("out", (shown,), recorded=False)
+        self._show(self._write, self.render(shown))
+
     def line(self, text: str, attr: str | None = None, bold: bool = False) -> None:
         """One piece of (possibly multi-line) untrusted text, in a palette colour when `attr` is given."""
         self.print(Text(safe(text), style=self.theme.style(attr, bold) if attr else ""))

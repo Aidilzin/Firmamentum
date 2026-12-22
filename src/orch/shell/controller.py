@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .. import events as ev
-from ..events import EventBuffer
+from ..events import CallActivity, EventBuffer
 from .runlines import Line, Progress, event_lines, progress_for
 from .toolbar import Activity
 
@@ -31,6 +31,7 @@ class JobContext:
         self.buf, self.cancel = buf, cancel
         self.executor = None  # set by `attach` for a job that drives an executor
         self._seq = 0
+        self._calls = 0
 
     def on_event(self, event: ev.RunEvent) -> None:
         self.buf.emit(event)
@@ -39,6 +40,23 @@ class JobContext:
         """A line for the screen, kept in order with the events (droppable when the buffer is full)."""
         self._seq += 1
         self.buf.emit(ev.Note(-self._seq, "", {}, message))
+
+    def notice(self, message: str) -> None:
+        """Like `log`, for text from an agent's stream: shown, never written to the transcript."""
+        self._seq += 1
+        self.buf.emit(ev.Note(-self._seq, "", {}, message, record=False))
+
+    def activity(self, role: str, run_id: str) -> CallActivity:
+        """The `on_event` of a call the executor does not make (scouting, planning, /ask). Its `call_id` is negative, so it
+        never equals one of the executor's."""
+        self._calls += 1
+        call_id = -self._calls
+
+        def report(tool: str, target: str, quiet: bool, more: int) -> None:
+            self._seq += 1
+            self.buf.emit(ev.AgentActivity(-self._seq, run_id, {}, None, role, call_id, tool, target, quiet, more))
+
+        return CallActivity(report, self.notice)
 
     def show(self, text: str, *, private: bool = False, run_id: str = "") -> None:
         """Text for the screen (a plan, a reply), in order with the events. `run_id` makes that run the shell's current one."""
@@ -166,6 +184,8 @@ class RunController:
     def _print(self, line: Line) -> None:
         if line.kind == "demon" and line.role:
             self.console.demon(line.role, line.text)
+        elif not line.record:
+            self.console.aside(line.text, line.attr)
         elif line.kind == "private":
             with self.console.private("[text not recorded]"):
                 self.console.line(line.text)

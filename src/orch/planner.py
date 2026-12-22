@@ -16,6 +16,8 @@ from .adapters.base import AgentAdapter, AgentRequest, AgentResult, ErrorKind
 from .adapters.claude_code import CONFINE_ARGS
 from .router import Routed, call_role
 from .config import Config, Entry, ResolvedRepo
+from .events import CallActivity
+from .streamfiles import stream_path
 from .plan import Plan, load_schema_file
 
 ROLES_DIR = Path(__file__).parent / "roles"
@@ -145,12 +147,15 @@ def run_scout(
     get_adapter: AdapterFactory,
     cancel: threading.Event | None = None,
     db_path: Path | None = None,
+    on_event: CallActivity | None = None,
+    raw_stream_path: Path | None = None,
 ) -> Routed:
     prompt = SCOUT_PROMPT + f"\n\nThe planner will work on this request (for focus only): {request}"
 
     def build(entry: Entry) -> AgentRequest:
         args, _ = _agent_args(entry, None)
-        return AgentRequest(prompt=prompt, cwd=repo.path, model=entry.model, timeout_s=SCOUT_TIMEOUT_S, extra_args=args)
+        return AgentRequest(prompt=prompt, cwd=repo.path, model=entry.model, timeout_s=SCOUT_TIMEOUT_S, extra_args=args,
+                            on_event=on_event, raw_stream_path=raw_stream_path)  # fmt: skip
 
     return call_role("scout", _with_env(build, repo), get_adapter, cfg, cancel=cancel, db_path=db_path)
 
@@ -198,12 +203,23 @@ def make_plan(
     use_scout: bool = False,
     cancel: threading.Event | None = None,
     db_path: Path | None = None,
+    activity: Callable[[str], CallActivity] | None = None,
+    streams: Path | None = None,
 ) -> PlannerOutcome:
-    """`cancel` (set by Ctrl-C or the shell) kills the running call; the outcome then has `cancelled=True`."""
+    """`cancel` (set by Ctrl-C or the shell) kills the running call; the outcome then has `cancelled=True`.
+
+    `activity(role)` gives the `on_event` of the next call of that role; `streams` is the folder its raw stream goes to."""
     outcome = PlannerOutcome(plan=None, attempts=[])
+
+    def observe(role: str) -> tuple[CallActivity | None, Path | None]:
+        return (activity(role) if activity else None), (stream_path(streams, role) if streams else None)
+
     scout_text: str | None = None
     if use_scout:
-        routed = run_scout(request, repo, cfg, get_adapter, cancel, db_path)
+        listener, raw_stream = observe("scout")
+        routed = run_scout(request, repo, cfg, get_adapter, cancel, db_path, listener, raw_stream)
+        if listener:
+            listener.flush()
         _note(outcome, "scout", routed)
         if routed.paused:
             if routed.rate_limited is not None:
@@ -227,13 +243,18 @@ def make_plan(
     def call(make: Callable[[Entry, str | None], tuple[str, str | None]]) -> Routed:
         """make(entry, inline_role_text) -> (prompt, resume_id); runs through the router."""
 
+        listener, raw_stream = observe("planner")
+
         def build(entry: Entry) -> AgentRequest:
             args, inline = _agent_args(entry, instructions)
             p, resume_id = make(entry, inline)
             return AgentRequest(prompt=p, cwd=repo.path, model=entry.model, timeout_s=PLANNER_TIMEOUT_S,
-                                json_schema=schema, resume_id=resume_id, extra_args=args)  # fmt: skip
+                                json_schema=schema, resume_id=resume_id, extra_args=args,
+                                on_event=listener, raw_stream_path=raw_stream)  # fmt: skip
 
         routed = call_role("planner", _with_env(build, repo), get_adapter, cfg, cancel=cancel, db_path=db_path)
+        if listener:
+            listener.flush()
         _note(outcome, "planner", routed)
         return routed
 

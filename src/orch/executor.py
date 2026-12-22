@@ -38,14 +38,15 @@ from .build import BuildReport, load_schema_file
 from .checks import classify, is_self_hosting_repo, outside_plan
 from .config import Config, Entry, ResolvedRepo
 from .events import (
-    AgentCalled, AgentFinished, PhaseChanged, RunCrashed, RunEvent, RunFinished, RunStarted, StepFinished, StepStarted,
-    Stopped, freeze,
+    AgentActivity, AgentCalled, AgentFinished, CallActivity, Meta, PhaseChanged, RunCrashed, RunEvent, RunFinished,
+    RunStarted, StepFinished, StepStarted, Stopped, freeze,
 )
 from .plan import Plan, Step
 from .planner import extract_json
 from .router import call_role
 from .sandbox import OFF_WARNING
 from .runs import load_meta, load_plan, write_meta
+from .streamfiles import stream_path
 
 ROLES_DIR = Path(__file__).parent / "roles"
 BUILDER_TIMEOUT_S = 20 * 60
@@ -391,6 +392,7 @@ class Executor:
         cancel: threading.Event | None = None,
         on_event: Callable[[RunEvent], None] | None = None,
         db_path: Path | None = None,
+        notice: Callable[[str], None] | None = None,
     ):
         self.db_path = db_path  # the usage DB for this run's calls; None = the default
         self.repo, self.run_dir, self.cfg, self.get_adapter, self.log = repo, run_dir, cfg, get_adapter, log
@@ -399,6 +401,11 @@ class Executor:
         # Typed events with frozen snapshots. Called on the executor thread and must not block: a UI thread should pass
         # `EventBuffer.emit`. A consumer that raises never fails the run (one warning is logged).
         self.on_event = on_event
+        # Where a notice from an agent's stream goes (an unusual rate limit status, a raw file that could not be written).
+        # The shell passes one that keeps it out of the transcript.
+        self.notice = notice or log
+        self._calls = 0  # agent calls so far: groups the activity of one call
+        self._snapshot: Meta | None = None  # the meta as last saved, frozen once for all the activity that follows
         self._seq = 0
         self._action = ""
         self._run_started = False
@@ -471,6 +478,7 @@ class Executor:
     def _save(self) -> None:
         with self._critical():
             write_meta(self.run_dir, self.meta)
+            self._snapshot = None
             if self._lock is not None:
                 self._lock.beat()
             if self.on_update is not None:
@@ -480,9 +488,12 @@ class Executor:
         """Build an event from the current meta (frozen) and hand it to `on_event`. Nothing is built without a consumer."""
         if self.on_event is None:
             return
+        self._send(cls, lambda: freeze(self.meta if _meta is None else _meta), **kw)
+
+    def _send(self, cls: type[RunEvent], meta: Callable[[], Meta], **kw) -> None:
         try:
             self._seq += 1
-            self.on_event(cls(seq=self._seq, run_id=self.run_dir.name, meta=freeze(self.meta if _meta is None else _meta), **kw))
+            self.on_event(cls(seq=self._seq, run_id=self.run_dir.name, meta=meta(), **kw))
         except Exception as e:  # a UI bug must not fail a run, but it must not be silent either
             if not self._consumer_warned:
                 self._consumer_warned = True
@@ -736,16 +747,38 @@ class Executor:
         self._save()
 
     # -- agent calls --
+    def _saved_snapshot(self) -> Meta:
+        if self._snapshot is None:
+            self._snapshot = freeze(self.meta)
+        return self._snapshot
+
+    def _call_activity(self, sid: str, role_name: str) -> CallActivity:
+        """The `on_event` of one call: its tool calls become AgentActivity events, its notices go to `self.notice`."""
+        self._calls += 1
+        call_id = self._calls
+
+        def report(tool: str, target: str, quiet: bool, more: int) -> None:
+            self._send(AgentActivity, self._saved_snapshot, step_id=sid, role=role_name, call_id=call_id,
+                       tool=tool, target=target, quiet=quiet, more=more)  # fmt: skip
+
+        return CallActivity(report if self.on_event is not None else None, lambda text: self.notice(f"[{sid}] {text}"))
+
     def _agent(self, sid: str, role_name: str, build: Callable[[Entry], AgentRequest]) -> AgentResult:
         """Run one role call through the router. If every usable entry is rate limited (or cooling) the returned
         result is a RATE_LIMITED failure and `self._resume_after` says when to try again."""
-        def with_env(entry: Entry) -> AgentRequest:
-            return build(entry).model_copy(update={"env_passthrough": list(self.repo.env_passthrough)})
-
         if self._cancel.is_set():  # nothing is called, nothing is logged
             self.last_entry, self.last_called = None, False
             return failure(self.cfg.roles[role_name][0].agent, ErrorKind.CANCELLED, "cancelled before the call")
+        folder = self.run_dir / "steps" / sid
+        folder.mkdir(parents=True, exist_ok=True)
+        activity, raw_stream = self._call_activity(sid, role_name), stream_path(folder, role_name)
+
+        def with_env(entry: Entry) -> AgentRequest:
+            return build(entry).model_copy(update={"env_passthrough": list(self.repo.env_passthrough),
+                                                   "on_event": activity, "raw_stream_path": raw_stream})  # fmt: skip
+
         routed = call_role(role_name, with_env, self.get_adapter, self.cfg, cancel=self._cancel, db_path=self.db_path)
+        activity.flush()  # before AgentFinished, so a burst's "+N more" belongs to this call
         self._resume_after = routed.resume_after if routed.paused else None
         if routed.paused and routed.rate_limited is None:  # nothing was called: all entries already cooling
             self.last_entry = None

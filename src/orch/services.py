@@ -13,15 +13,16 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
-from . import budget, sandbox, sandbox_manual, versions, workspace
-from .adapters.base import AgentAdapter, AgentRequest, AgentResult
+from . import budget, runlock, sandbox, sandbox_manual, versions, workspace
+from .adapters.base import AgentAdapter, AgentRequest, AgentResult, AgentStreamEvent
 from .config import Config, ResolvedRepo
-from .events import RunEvent
+from .events import CallActivity, RunEvent
 from .executor import ExecError, ExecOutcome, Executor, check_hidden_tests
 from .merge import MergeError, MergeResult, merge_run
 from .planner import PlannerOutcome, cancelled_outcome, make_plan
 from .plan import Plan
 from .runs import RunInfo, RunNotFound, atomic_write, create_run, find_run, is_stale, list_runs, load_meta, load_plan, save_outcome, write_meta
+from .streamfiles import remove_streams
 from .view import parse_utc
 
 EXIT_CODES = {"done": 0, "failed": 1, "needs_input": 2, "awaiting_approval": 2, "paused": 3, "rejected": 1, "cancelled": 130}
@@ -283,18 +284,28 @@ class CleanResult:
     removed: bool = False
     worktree: str | None = None
     branch: str | None = None
+    streams: int = 0  # saved agent stream files that were deleted
+
+    @property
+    def streams_line(self) -> str:
+        return f"Removed {self.streams} saved agent stream file{'' if self.streams == 1 else 's'}."
 
 
 def clean_run(target: ResolvedRepo, run_dir: Path) -> CleanResult:
-    """Remove the run's worktree. The branch is kept."""
+    """Remove the run's worktree and saved agent streams. The branch and the rest of the run folder are kept."""
     ex = load_meta(run_dir).get("exec")
     if not ex:
-        return CleanResult(executed=False)
+        return CleanResult(executed=False, streams=_remove_streams(run_dir))
     try:
         removed = workspace.remove(target.path, ex["repo_name"], run_dir.name, Path(ex["worktree"]))
     except workspace.WorkspaceError as e:
         raise ServiceError(str(e)) from e
-    return CleanResult(True, removed, ex["worktree"], ex["branch"])
+    return CleanResult(True, removed, ex["worktree"], ex["branch"], _remove_streams(run_dir))
+
+
+def _remove_streams(run_dir: Path) -> int:
+    """A run that a process holds is still writing its streams: they are left alone."""
+    return 0 if runlock.holder(run_dir) is not None else remove_streams(run_dir)
 
 
 # ---------- executing a run ----------
@@ -313,10 +324,11 @@ def build_executor(
     hidden_tests: Path | None = None,
     cancel: threading.Event | None = None,
     db_path: Path | None = None,
+    notice: Callable[[str], None] | None = None,
 ) -> Executor:
     """The executor for one run. The caller owns the view (`log`, `on_event`) and the stop handling
     (`ex.cancel()`, `ex.stop_now()`), then hands the executor to `drive`."""
-    return Executor(target, run_dir, cfg, get_adapter, log=log, on_event=on_event, hidden_tests=hidden_tests, cancel=cancel, db_path=db_path)
+    return Executor(target, run_dir, cfg, get_adapter, log=log, on_event=on_event, hidden_tests=hidden_tests, cancel=cancel, db_path=db_path, notice=notice)
 
 
 RUNS_AGENT_CODE = ("start", "resume", "approve", "answer")  # actions that can run the repo's tests; `reject` cannot
@@ -393,10 +405,16 @@ def _plan_next(outcome: PlannerOutcome, meta: dict, run_dir: Path, repo_name: st
     return [NextAction("exec", run_dir.name, repo=repo_name or None)]
 
 
-def _make_plan(request, target, cfg, get_adapter, *, use_scout: bool = False, cancel=None, db_path=None) -> PlannerOutcome:
+ActivityFactory = Callable[[str, str], CallActivity]  # (role, run_id) -> the `on_event` of that role's next call
+
+
+def _make_plan(request, target, cfg, get_adapter, *, run_dir: Path, use_scout: bool = False, cancel=None, db_path=None,
+               activity: ActivityFactory | None = None) -> PlannerOutcome:
     """make_plan, with a raw interrupt (second Ctrl-C) turned into the cancelled outcome so the run is always stored."""
     try:
-        return make_plan(request, target, cfg, get_adapter, use_scout=use_scout, cancel=cancel, db_path=db_path)
+        for_role = (lambda role: activity(role, run_dir.name)) if activity else None
+        return make_plan(request, target, cfg, get_adapter, use_scout=use_scout, cancel=cancel, db_path=db_path,
+                         activity=for_role, streams=run_dir)
     except KeyboardInterrupt:
         if cancel is not None:
             cancel.set()
@@ -425,12 +443,14 @@ def plan_run(
     scout: bool = False,
     cancel: threading.Event | None = None,
     db_path: Path | None = None,
+    activity: ActivityFactory | None = None,
 ) -> PlanResult:
     """Create a run, ask the planner (after an optional scout) and store what came back.
 
     A cancelled planning is stored as `failed` (there is no plan to resume); the next action is to plan again."""
     run_dir = create_run(target.path, request)
-    outcome = _make_plan(request, target, cfg, get_adapter, use_scout=scout, cancel=cancel, db_path=db_path)
+    outcome = _make_plan(request, target, cfg, get_adapter, run_dir=run_dir, use_scout=scout, cancel=cancel, db_path=db_path,
+                         activity=activity)
     models = planned_models(outcome, cfg, (["scout"] if scout else []) + ["planner"])
     meta = save_outcome(run_dir, outcome, models)
     if outcome.cancelled:
@@ -449,6 +469,7 @@ def answer_plan(
     *,
     cancel: threading.Event | None = None,
     db_path: Path | None = None,
+    activity: ActivityFactory | None = None,
 ) -> PlanResult:
     """Answer the planner's question and plan again.
 
@@ -466,7 +487,7 @@ def answer_plan(
         while (run_dir / f"planner_raw.{n}.json").exists():
             n += 1
         raw.rename(run_dir / f"planner_raw.{n}.json")
-    outcome = _make_plan(clarified, target, cfg, get_adapter, cancel=cancel, db_path=db_path)
+    outcome = _make_plan(clarified, target, cfg, get_adapter, run_dir=run_dir, cancel=cancel, db_path=db_path, activity=activity)
     models = meta.get("models") or planned_models(outcome, cfg, ["planner"])
     new_meta = save_outcome(run_dir, outcome, models, status_without_plan="needs_input")
     new_meta["total_tokens"] += int(meta.get("total_tokens", 0))
@@ -484,9 +505,10 @@ def answer_plan(
 # ---------- one-shot calls, the sandbox by hand, and the small questions the commands ask ----------
 
 def ask(agent: str, prompt: str, *, model: str | None, cwd: Path, db_path: Path | None, get_adapter: Callable[[str], AgentAdapter],
-        cancel: threading.Event | None = None) -> AgentResult:  # fmt: skip
-    """One call to one CLI, logged in the usage database. Returns the result; a failed call is `result.ok` False, not an exception."""
-    request = AgentRequest(prompt=prompt, cwd=Path(cwd).resolve(), model=model, cancel=cancel)
+        cancel: threading.Event | None = None, on_event: Callable[[AgentStreamEvent], None] | None = None) -> AgentResult:  # fmt: skip
+    """One call to one CLI, logged in the usage database. Returns the result; a failed call is `result.ok` False, not an exception.
+    No raw stream is saved: there is no run folder to put it in."""
+    request = AgentRequest(prompt=prompt, cwd=Path(cwd).resolve(), model=model, cancel=cancel, on_event=on_event)
     return budget.run_agent(get_adapter(agent), request, db_path)
 
 
