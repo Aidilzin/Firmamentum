@@ -16,6 +16,7 @@ class TitleState:
     role: str | None = None  # the working demon, for its glyph
     step: int = 0  # step n of m
     of: int = 0
+    label: str = ""  # a job with no demon and no steps: "merge", "ask claude"
 
 
 def title_state(shell) -> TitleState:
@@ -27,11 +28,11 @@ def title_state(shell) -> TitleState:
         return TitleState(NEEDS_YOU)
     if a.state == "stopping":
         return TitleState(STOPPING)
-    return TitleState(WORKING, a.role, a.step, a.of)
+    return TitleState(WORKING, a.role, a.step, a.of, "" if a.role or a.of else a.phase)
 
 
 def title_text(repo: str, state: TitleState | None, theme: Theme) -> str:
-    """`orch · practice`, `◆ 2/3 · orch · practice`, `! needs you · orch · practice`, `stopping · orch · practice`.
+    """`orch · practice`, `◆ 2/3 · orch · practice`, `merge · orch · practice`, `! needs you · orch · practice`, `stopping · orch · practice`.
     Control characters (a repo name is typed by a person) are made visible, so a title can never carry an escape."""
     state = state or TitleState()
     dot = f" {theme.title_dot} "
@@ -39,7 +40,8 @@ def title_text(repo: str, state: TitleState | None, theme: Theme) -> str:
     if state.kind == WORKING:
         glyph = f"{theme.demon_glyph(state.role)} " if state.role else ""
         progress = f"{state.step}/{state.of}{dot}" if state.of else ""
-        return safe(f"{glyph}{progress}{base}")
+        label = f"{state.label}{dot}" if state.label else ""
+        return safe(f"{glyph}{progress}{label}{base}")
     if state.kind == NEEDS_YOU:
         return safe(f"{theme.sym('warn')} needs you{dot}{base}")
     if state.kind == STOPPING:

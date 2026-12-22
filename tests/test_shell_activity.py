@@ -3,15 +3,18 @@
 import json
 import threading
 import time
+from dataclasses import replace
 
 import pytest
 
 from orch import events as ev
 from orch.adapters.base import AgentRequest, AgentStreamEvent
+from orch.adapters.fake import FakeAdapter
 from orch.adapters.stream import StreamListener
 from orch.shell.console import ShellConsole
 from orch.shell.controller import Job, RunController
-from orch.shell.toolbar import Activity, ToolbarData, status_row
+from orch.shell.title import title_state, title_text
+from orch.shell.toolbar import COMPACT_WIDTH, FULL_WIDTH, Activity, ToolbarData, status_row
 from orch.theme import Theme
 from shell_golden import check
 from shell_helpers import no_real_cli, rig  # noqa: F401
@@ -238,6 +241,107 @@ def test_activity_blocks_are_tagged_and_never_recorded(tmp_path):
     assert (block.role, block.run_id, block.call_id, block.recorded) == ("planner", "r1", -1, False)
     run.end()
     assert "TARGET.py" in run.said and not any("TARGET.py" in line for line in run.kept.lines)
+
+
+# ---- while no demon is at work ----
+
+
+def phase_changed(phase, sid="s2"):
+    meta = {"steps": {"s1": {}, "s2": {}, "s3": {}}}
+    return ev.PhaseChanged(seq=2, run_id="r1", meta=meta, step_id=sid, phase=phase)
+
+
+def resumed_at_the_tests():
+    meta = {"steps": {"s1": {}, "s2": {}, "s3": {}}}
+    return ev.StepStarted(seq=3, run_id="r1", meta=meta, step_id="s2", title="Keep digits", phase="tests")
+
+
+def names_no_demon(text):
+    return not any(word in text for word in ("Maxwell", "Laplace", "Loschmidt", "Descartes", "Brillouin", "forging"))
+
+
+@pytest.mark.parametrize("event", [phase_changed("tests"), resumed_at_the_tests()], ids=["phase", "resumed"])
+def test_while_orch_runs_the_tests_the_row_says_testing_and_names_no_demon(tmp_path, event):
+    run = Running(tmp_path)
+    run.ctx.on_event(step_started())
+    run.pump()
+    run.ctx.on_event(event)
+    now = run.pump()
+    assert (now.role, now.verb, now.phase, now.latest) == ("", "", "testing s2", "")
+    full, compact, minimal = (row(now, w, now=now.started + 5) for w in WIDTHS.values())
+    assert "@" not in full and "testing s2 . 2/3 . 0:05 . Esc stop" in full and "testing s2 . 2/3 . 0:05" in compact
+    assert "2/3 0:05" in minimal and names_no_demon(full + compact + minimal)
+    run.ctx.on_event(phase_changed("review"))
+    now = run.pump()
+    assert (now.role, now.verb) == ("reviewer", "weighing")
+    run.end()
+
+
+@pytest.mark.parametrize("agent", ["claude", "agy"])
+def test_slash_ask_names_the_agent_and_never_a_demon(tmp_path, agent):
+    r = rig(tmp_path)
+    r.shell.session.set_repo("demo")
+    release, seen = threading.Event(), []
+
+    class Slow(FakeAdapter):
+        def run(self, request):
+            release.wait(10)
+            return super().run(request)
+
+    r.shell.get_adapter = lambda name: Slow()
+    r.answer = True
+    r.run(f"/ask --agent {agent} hi")
+    now = r.shell.activity
+    for width in WIDTHS.values():
+        seen.append(row(now, width, now=now.started + 5))
+    release.set()
+    deadline = time.monotonic() + 5
+    while r.shell.controller.job is not None and time.monotonic() < deadline:
+        r.shell.controller.wait(0.05)
+        r.shell.controller.pump()
+    assert (now.role, now.verb) == ("", "")
+    assert all(f"ask {agent} . 0:05" in text for text in seen[:2]) and "0:05" in seen[2]
+    assert names_no_demon("".join(seen))
+
+
+def test_a_full_row_gives_up_the_run_id_before_the_5h_figure():
+    wide, tight = row(STREAMING, 150), row(STREAMING, 110)
+    assert "run 20261207T1556" in wide and "5h 1.2k" in wide
+    assert "5h 1.2k" in tight and "run " not in tight and "Bash orch-test" in tight
+
+
+@pytest.mark.parametrize("job", ["merge", "sandbox test"])
+def test_merge_and_sandbox_test_name_no_demon_in_the_row_or_the_tab_title(tmp_path, job):
+    run = Running(tmp_path, label=job)
+    now = run.pump()
+    assert (now.role, now.verb, now.phase) == ("", "", job)
+    full, compact, minimal = (row(now, w, now=now.started + 5) for w in WIDTHS.values())
+    assert f"{job} . 0:05" in full and f"{job} . 0:05" in compact and "0:05" in minimal
+    assert names_no_demon(full + compact + minimal) and "#" not in full + compact + minimal
+    theme = run.shell.session.theme
+    title = title_text("demo", title_state(run.shell), theme)
+    assert title == f"{job} {theme.title_dot} orch {theme.title_dot} demo"
+    assert "fg:" not in "".join(s for s, t in status_row(DATA, now, PLAIN, 110, now.started) if job in t)
+    run.end()
+
+
+NEEDS = Activity("builder", "needs you", 0.0, step_id="s2", state="needs_you", note="approve s2 - /approve")
+
+
+@pytest.mark.parametrize("repo,sandbox_off", [("demo", False), ("a-very-long-repository-name-" * 2, True)])
+def test_needs_you_is_never_dropped_or_cut_to_make_room_for_the_5h_figure(repo, sandbox_off):
+    data = replace(DATA, repo=repo, sandbox_off=sandbox_off, cooldowns=("claude:opus until 18:00",))
+    seen_5h = 0
+    for width in range(20, 260):
+        said = "[!] needs you: approve s2 - /approve" if width >= FULL_WIDTH else "[!] needs you s2" if width >= COMPACT_WIDTH else "[!] s2"
+        text = "".join(t for _, t in status_row(data, NEEDS, PLAIN, width, 0.0))
+        right = len(f"repo {repo}") + (len(" . sandbox OFF") if sandbox_off else 0) if width >= COMPACT_WIDTH else 0
+        if width >= len(said) + 4 + right:  # it fits beside what never goes
+            assert said in text, width
+        if "5h " in text:
+            seen_5h += 1
+            assert said in text, width
+    assert seen_5h  # the figure does show once there is room
 
 
 # ---- nothing but tool calls gets through ----

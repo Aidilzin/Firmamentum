@@ -75,6 +75,10 @@ class Job:
     work: Callable[[JobContext], Any]  # runs on the worker thread; the return value goes to `done`
     done: Done | None = None  # runs on the main thread with the work's return value
     run_id: str | None = None
+    title: str = ""  # for a call with no demon: what the status row says ("ask claude")
+
+
+NO_DEMON_JOBS = ("merge", "sandbox test")  # orch does these itself: no demon is at work
 
 
 class BusyError(RuntimeError):
@@ -184,8 +188,13 @@ class RunController:
             self.shell.activity = None
             return
         p = self.progress
-        phase = (f"{p.word} {p.step}" if p.step else p.word) if p else self.job.label
-        role, latest = (p.role if p else self._initial_role), ""
+        if p:
+            role, phase = p.role, f"{p.word} {p.step}" if p.step else p.word
+        elif self.job.title or self.job.label in NO_DEMON_JOBS:  # one call with no demon, or orch's own work
+            role, phase = "", self.job.title or self.job.label
+        else:
+            role, phase = self._initial_role, self.job.label
+        latest = ""
         working = p is not None or self.job.label in ("plan", "run")  # a demon is at work: its verb is shown
         if self.latest_call is not None:
             caller, latest = self.latest_call

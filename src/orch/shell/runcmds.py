@@ -309,14 +309,14 @@ def _print_lines(console: ShellConsole, res: CallResult) -> None:
         show()
 
 
-def _call_job(shell: ShellSession, console: ShellConsole, label: str, work, run_id: str | None = None) -> None:
+def _call_job(shell: ShellSession, console: ShellConsole, label: str, work, run_id: str | None = None, title: str = "") -> None:
     def done(res) -> None:
         if isinstance(res, str):
             console.error(res)
         else:
             _print_lines(console, res)
 
-    shell.controller.start(Job(label, work, done, run_id=run_id))
+    shell.controller.start(Job(label, work, done, run_id=run_id, title=title))
 
 
 def merge_cmd(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Confirm) -> bool:
@@ -358,7 +358,7 @@ def ask_cmd(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: C
         listener.flush()
         return CallResult(report.ask_lines(r), private=True, ok=r.ok)
 
-    _call_job(shell, console, "ask", work)
+    _call_job(shell, console, "ask", work, title=f"ask {agent}")
     return True
 
 

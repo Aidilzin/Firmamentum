@@ -21,7 +21,7 @@ class Activity:
     """What a run is doing right now: the slot at the left of the status row. The run controller sets it on
     `ShellSession.activity` (None when idle). `started` is on the same clock as the `now` given to `status_row`."""
 
-    role: str  # a key of theme.DEMONS
+    role: str  # a key of theme.DEMONS; "" when no demon is at work, and then `phase` is shown alone
     phase: str  # e.g. "building s2"
     started: float
     step: int = 0  # step n of m (0: not known yet)
@@ -108,6 +108,7 @@ def toolbar_text(data: ToolbarData, theme: Theme) -> Fragments:
 # ---- the status row under the input box ----
 
 DROP_ORDER = ("cooldowns", "5h", "hint", "run")  # what goes first when the row is too narrow; repo and sandbox always stay
+FULL_DROP_ORDER = ("cooldowns", "run", "hint", "5h")  # a full row gives up the run id before the 5h figure
 
 
 def _length(frags: Fragments) -> int:
@@ -153,8 +154,11 @@ def _verb_fragments(a: Activity, theme: Theme, now: float, still: bool) -> Fragm
 
 def _activity_fragments(a: Activity, theme: Theme, now: float, reduced_motion: bool = False, width: int = FULL_WIDTH) -> Fragments:
     """Full (>= 100 columns): `✧ ◆ Maxwell building s2 · 2/3 · 1:23 · Esc stop`; compact (60 to 99): `✧ ◆ Maxwell s2 · 2/3 · 1:23`;
-    minimal (< 60): `◆ 2/3 1:23`. The spinner frame and the glyph are in the working demon's colour."""
-    dim, text, demon = pt_style(theme, "dim"), pt_style(theme, "text"), pt_style(theme, DEMONS[a.role].color, True)
+    minimal (< 60): `◆ 2/3 1:23`. The spinner frame and the glyph are in the working demon's colour. With no demon the row
+    is `✧ testing s2 · 2/3 · 1:23 · Esc stop`, or `✧ ask claude · 0:05 · Esc stop`."""
+    dim, text = pt_style(theme, "dim"), pt_style(theme, "text")
+    who = DEMONS.get(a.role)
+    demon = pt_style(theme, who.color, True) if who else text
     dot = f" {theme.sym('star_pending')} "
     mark = theme.sym("star_run") if reduced_motion else theme.spinner(int(now * 6))  # a steady marker, not an animation
     progress = f"{a.step}/{a.of}" if a.of else ""
@@ -166,12 +170,15 @@ def _activity_fragments(a: Activity, theme: Theme, now: float, reduced_motion: b
             return [(warn, f"{theme.sym('warn')} {a.step_id or ''}".rstrip())]
         return [(warn, f"{theme.sym('warn')} needs you" + (f": {a.note}" if a.note and width >= FULL_WIDTH else f" {a.step_id or ''}".rstrip()))]
     if width < COMPACT_WIDTH:
-        glyph = theme.demon_glyph(a.role)
         body = " ".join(x for x in (progress, elapsed) if x)
-        head = f"{mark} {glyph}" if a.verb else glyph
+        head = mark
+        if who:
+            head = f"{mark} {theme.demon_glyph(a.role)}" if a.verb else theme.demon_glyph(a.role)
         return [(demon, head), (text, f" {'stopping' if a.state == 'stopping' else body}")]
-    parts: Fragments = [(demon, f"{mark} {demon_label(a.role)}")]
-    if a.verb:
+    parts: Fragments = [(demon, f"{mark} {demon_label(a.role)}" if who else mark)]
+    if not who:
+        parts.append((text, f" {a.phase}"))
+    elif a.verb:
         parts += [(text, " "), *_verb_fragments(a, theme, now, reduced_motion)]
         if width >= FULL_WIDTH and a.latest and a.state == "working":
             parts.append((dim, f"{dot}{_latest(a, theme)}"))
@@ -200,12 +207,12 @@ def _hint(theme: Theme) -> Fragments:
 def status_row(data: ToolbarData, activity: Activity | None, theme: Theme, width: int, now: float, reduced_motion: bool = False) -> Fragments:
     """The one line under the input box: the activity slot (or a hint when idle) on the left, the numbers on the right.
     A pure function of its arguments; the spinner frame comes from `now`. Under pressure the right side loses cooldowns,
-    then 5h, then the idle hint, then the run; the repo (and `sandbox OFF`) always stay."""
+    then 5h, then the idle hint, then the run; a full row loses the run before 5h. The repo (and `sandbox OFF`) always stay."""
     groups = _groups(data, theme)
     if activity is not None and width < FULL_WIDTH:  # a narrow row keeps only the repo (and nothing at all when minimal)
         groups = {k: v for k, v in groups.items() if k == "repo"} if width >= COMPACT_WIDTH else {}
     left: Fragments = _activity_fragments(activity, theme, now, reduced_motion, width) if activity else _hint(theme)
-    drop = list(DROP_ORDER)
+    drop = list(FULL_DROP_ORDER if width >= FULL_WIDTH else DROP_ORDER)
     margin = 2  # the indent, and a gap between the halves
 
     def fits() -> bool:
