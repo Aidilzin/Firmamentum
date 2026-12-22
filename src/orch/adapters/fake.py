@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from .base import AgentAdapter, AgentRequest, AgentResult, ErrorKind
+from .base import AgentAdapter, AgentRequest, AgentResult, AgentStreamEvent, ErrorKind
 
 
 class FakeAdapter(AgentAdapter):
@@ -16,14 +16,19 @@ class FakeAdapter(AgentAdapter):
         *,
         text: str = "PONG",
         agent_name: Literal["claude", "agy"] = "claude",
+        events: list[AgentStreamEvent] | None = None,  # replayed to `on_event` on every call
     ):
         self._results = list(results or [])
         self._text = text
         self._agent = agent_name
+        self._events = list(events or [])
         self.requests: list[AgentRequest] = []
 
     def run(self, request: AgentRequest) -> AgentResult:
         self.requests.append(request)
+        if request.on_event is not None:
+            for event in self._events:
+                request.on_event(event)
         if self._results:
             return self._results.pop(0) if len(self._results) > 1 else self._results[0]
         return AgentResult(

@@ -224,6 +224,9 @@ def call_role(
     last_rl: AgentResult | None = None
     for hop in range(2):  # the first try, then at most ONE fallback hop
         req = build_req(entry).model_copy(update={"model": entry.model, "cancel": cancel})
+        if hop and req.raw_stream_path is not None:  # the first try's raw stream stays beside the fallback's
+            path = req.raw_stream_path
+            req = req.model_copy(update={"raw_stream_path": path.with_name(f"{path.stem}_hop{hop}{path.suffix}")})
         result = budget.run_agent(get_adapter(entry.agent), req, db_path)
         if result.error_kind != ErrorKind.RATE_LIMITED:
             return Routed(result, entry, fallback=entry != entries[0])

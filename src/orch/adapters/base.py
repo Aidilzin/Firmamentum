@@ -5,9 +5,10 @@ from __future__ import annotations
 import re
 import threading
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import Callable, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -40,6 +41,18 @@ def looks_rate_limited(*texts: str | None) -> bool:
     return any(t and _RATE_LIMIT_RE.search(t) for t in texts)
 
 
+@dataclass(frozen=True, slots=True)
+class AgentStreamEvent:
+    """One thing a working agent did, seen while its call is still running. Every string comes from the agent: clean it
+    before showing it. Tool results are never carried."""
+
+    kind: Literal["tool_use", "assistant_text", "result"]
+    tool: str = ""  # tool_use: the tool's name
+    target: str = ""  # tool_use: the path, pattern or command it was given
+    text: str = ""  # assistant_text: what the agent wrote
+    tokens: int = 0  # result: total tokens of the call
+
+
 class AgentRequest(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
@@ -53,6 +66,9 @@ class AgentRequest(BaseModel):
     env_passthrough: list[str] = Field(default_factory=list)  # extra env var names the child may see (per-repo config)
     env_overrides: dict[str, str] = Field(default_factory=dict)  # name -> value set on the child (PATH for the orch-test shim)
     cancel: threading.Event | None = Field(default=None, exclude=True)  # set = kill the child; never serialised
+    # Neither is serialised. `on_event` is called on the thread that runs `run`, while the agent works.
+    on_event: Callable[[AgentStreamEvent], None] | None = Field(default=None, exclude=True)
+    raw_stream_path: Path | None = Field(default=None, exclude=True)  # the CLI's raw output is saved here as it arrives
 
 
 class AgentResult(BaseModel):
