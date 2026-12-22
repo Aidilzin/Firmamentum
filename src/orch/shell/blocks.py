@@ -11,7 +11,7 @@ from typing import Any
 
 MAX_BLOCKS = 2000  # the oldest are dropped; the transcript file and the terminal scrollback keep their own history
 
-KINDS = ("echo", "out", "demon", "replay")  # a line typed, shell output, agent text, an earlier session shown again
+KINDS = ("echo", "out", "demon", "replay", "activity")  # a line typed, shell output, agent text, an earlier session, a tool call
 
 
 @dataclass(frozen=True)
@@ -22,6 +22,7 @@ class Block:
     recorded: bool  # False: the transcript file never sees it (agent text, a replay)
     role: str | None = None  # a demon role, for the colour of its section
     run_id: str | None = None
+    call_id: int | None = None  # an `activity` block: which agent call it belongs to
 
 
 class BlockLog:
@@ -32,9 +33,10 @@ class BlockLog:
         self._blocks: list[Block] = []
         self._seq = 0
 
-    def add(self, kind: str, body: tuple[Any, ...], *, recorded: bool = True, role: str | None = None, run_id: str | None = None) -> Block:
+    def add(self, kind: str, body: tuple[Any, ...], *, recorded: bool = True, role: str | None = None, run_id: str | None = None,
+            call_id: int | None = None) -> Block:  # fmt: skip
         self._seq += 1
-        block = Block(self._seq, kind, body, recorded, role, run_id)
+        block = Block(self._seq, kind, body, recorded, role, run_id, call_id)
         self._blocks.append(block)
         if len(self._blocks) > self.limit:
             del self._blocks[: len(self._blocks) - self.limit]

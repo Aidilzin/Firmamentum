@@ -18,6 +18,7 @@ from typing import Any, Callable
 
 from .. import events as ev
 from ..events import CallActivity, EventBuffer
+from ..theme import DEMON_VERBS
 from .runlines import Line, Progress, event_lines, progress_for
 from .toolbar import Activity
 
@@ -91,6 +92,7 @@ class RunController:
     job: Job | None = None
     latest: Any = None  # the last frozen snapshot of the run's meta (main thread only)
     progress: Progress | None = None
+    latest_call: tuple[str, str] | None = None  # (role, "Edit src/a.py") of the newest tool call
     stopped_by_you: bool = False  # the last job ended because you stopped it
     presses: int = 0
     last_error: BaseException | None = None
@@ -118,6 +120,7 @@ class RunController:
         if self.job is not None:
             raise BusyError("a run is active: /status shows it, /stop stops it.")
         self.job, self.latest, self.progress, self.presses = job, None, None, 0
+        self.latest_call = None
         self.shell.pause = None
         self.serial += 1
         self.stopped_by_you, self.last_error = False, None
@@ -161,8 +164,14 @@ class RunController:
         if event.meta:
             self.latest = event.meta
         new = progress_for(event, self.progress)
-        if new is not None and new != self.progress:
-            self.progress = new
+        call = self.latest_call
+        if isinstance(event, ev.AgentActivity):
+            call = (event.role, f"{event.tool} {event.target}".strip())
+        elif isinstance(event, (ev.StepStarted, ev.PhaseChanged, ev.AgentFinished)):
+            call = None  # that call is over
+        if call != self.latest_call or (new is not None and new != self.progress):
+            self.latest_call = call
+            self.progress = new or self.progress
             self._refresh_activity()
         lines = event_lines(event, self._seen)
         for line in lines:
@@ -176,14 +185,23 @@ class RunController:
             return
         p = self.progress
         phase = (f"{p.word} {p.step}" if p.step else p.word) if p else self.job.label
+        role, latest = (p.role if p else self._initial_role), ""
+        working = p is not None or self.job.label in ("plan", "run")  # a demon is at work: its verb is shown
+        if self.latest_call is not None:
+            caller, latest = self.latest_call
+            if caller in DEMON_VERBS:
+                role, working = caller, True
         self.shell.activity = Activity(
-            p.role if p else self._initial_role, phase, self._started_at, p.index if p else 0, p.of if p else 0, p.step if p else None,
+            role, phase, self._started_at, p.index if p else 0, p.of if p else 0, p.step if p else None,
             "stopping" if self.presses else "working", len(self.queue), self.presses,
+            verb=DEMON_VERBS.get(role, "") if working else "", latest=latest,
         )  # fmt: skip
 
     def _print(self, line: Line) -> None:
         if line.kind == "demon" and line.role:
             self.console.demon(line.role, line.text)
+        elif line.kind == "activity":
+            self.console.activity(line.role, line.tool, line.target, line.more, run_id=line.run_id, call_id=line.call_id)
         elif not line.record:
             self.console.aside(line.text, line.attr)
         elif line.kind == "private":

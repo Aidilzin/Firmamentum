@@ -18,14 +18,66 @@ from prompt_toolkit import print_formatted_text
 from prompt_toolkit.formatted_text import ANSI
 from prompt_toolkit.application.current import get_app_session
 from prompt_toolkit.shortcuts import clear as clear_terminal
+from rich.cells import cell_len
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.segment import Segment
 from rich.table import Table
 from rich.text import Text
 
-from ..theme import Theme, demon_name, safe
+from ..theme import DEMONS, Theme, demon_name, one_line, safe
 from .blocks import BlockLog
+from .toolbar import COMPACT_WIDTH
 from .transcript import Transcript
+
+PATH_TOOLS = ("Read", "Edit", "Write", "NotebookEdit")  # their target is a file: its name is at the end
+
+
+def clip(text: str, room: int, mark: str, keep_end: bool = False) -> str:
+    """`text` in at most `room` cells, cut at the end (or at the start with `keep_end`) and marked."""
+    if cell_len(text) <= room:
+        return text
+    room -= cell_len(mark)
+    if room <= 0:
+        return ""
+    while cell_len(text) > room:
+        text = text[1:] if keep_end else text[:-1]
+    return mark + text if keep_end else text + mark
+
+
+class _ActivityLine:
+    """One tool call of a demon (or the "+N more" of a burst), drawn at the width and theme of the moment:
+    `  ◆ Maxwell ▸ Edit src/a.py`, and `  ◆ Edit a.py` when the terminal is narrow. Both strings come from the agent."""
+
+    def __init__(self, get_theme: Callable[[], Theme], role: str, tool: str, target: str, more: int) -> None:
+        self.get_theme, self.role, self.tool, self.target, self.more = get_theme, role, tool, target, more
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        theme, width = self.get_theme(), options.max_width
+        narrow = width < COMPACT_WIDTH
+        if self.role in DEMONS:
+            glyph, name, style = theme.demon_glyph(self.role), demon_name(self.role), theme.demon_style(self.role, bold=True)
+        else:  # /ask: no demon
+            glyph, name, style = theme.sym("star_run"), self.role, theme.style("text", True)
+        line = Text(no_wrap=True)
+        line.append(f"  {glyph} ", style=style)
+        if not narrow:
+            line.append(name, style=style)
+            line.append(f" {theme.activity_arrow()} ", style=theme.style("dim"))
+        mark = "..." if theme.ascii else "…"
+        if self.more:
+            body = f"+{self.more} more"
+        else:
+            tool, target = one_line(self.tool), one_line(self.target)
+            if theme.ascii:
+                target = target.replace("…", "...")  # the cut mark of a very long target
+            is_path = tool in PATH_TOOLS
+            if narrow and is_path:
+                target = target.rsplit("/", 1)[-1]
+            target = clip(target, width - line.cell_len - cell_len(tool) - 1, mark, keep_end=is_path)
+            body = f"{tool} {target}" if target else tool
+        line.append(clip(body, width - line.cell_len, mark), style=theme.style("text"))
+        yield line
+
 
 class _Clean:
     """Renders `inner` and makes every piece of text safe. A renderable built by orch itself (the run header, the doctor list)
@@ -202,6 +254,13 @@ class ShellConsole:
         grid.add_row(head, Text(safe(text), style=theme.style("text")))
         self.log.add("demon", (grid,), recorded=False, role=role)
         self._show(self._write, self.render(grid))  # not recorded: it is what an agent said
+
+    def activity(self, role: str, tool: str, target: str, more: int = 0, *, run_id: str | None = None,
+                 call_id: int | None = None) -> None:  # fmt: skip
+        """A tool call a demon made, or the "+N more" of a burst. Never written to the transcript."""
+        line = _ActivityLine(self._get_theme, role, tool, target, more)
+        self.log.add("activity", (line,), recorded=False, role=role, run_id=run_id, call_id=call_id)
+        self._show(self._write, self.render(line))
 
     def aside(self, text: str, attr: str | None = None) -> None:
         """Like `line`, but never written to the transcript: text that came out of an agent's stream."""

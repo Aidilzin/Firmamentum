@@ -4,11 +4,11 @@ No background colour is ever set (theme rule): the toolbar style is `noreverse`.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from prompt_toolkit.styles import Style
 
-from ..theme import DEMONS, Theme, demon_label
+from ..theme import DEMONS, Theme, demon_label, one_line
 from ..view import fmt_tokens
 
 TOOLBAR_STYLE = Style.from_dict({"bottom-toolbar": "noreverse", "bottom-toolbar.text": "noreverse"})
@@ -31,6 +31,8 @@ class Activity:
     queued: int = 0  # typed lines waiting for the run to end
     presses: int = 0  # Ctrl-C presses while stopping
     note: str = ""  # needs_you: what to do, e.g. "approve s2 · /approve"
+    verb: str = ""  # what the working demon is doing ("forging"): set, the row shimmers; empty, it shows `phase`
+    latest: str = ""  # the newest tool call ("Bash orch-test"), shown on a full row
 
 
 FULL_WIDTH, COMPACT_WIDTH = 99, 59  # the full row, the compact one, else the minimal one. prompt_toolkit on Windows reports one column less than the window has: a 100-column window is 99
@@ -131,6 +133,24 @@ def _stop_hint(a: Activity, dot: str) -> str:
     return f"stopping{dot}Ctrl-C again: " + ("stop now" if a.presses < 2 else "leave")
 
 
+LATEST_CHARS = 32  # the newest tool call on the status row; a longer one is cut
+
+
+def _latest(a: Activity, theme: Theme) -> str:
+    text = one_line(a.latest)
+    if theme.ascii:
+        text = text.replace("…", "...")
+    mark = "..." if theme.ascii else "…"
+    return text if len(text) <= LATEST_CHARS else text[: LATEST_CHARS - len(mark)] + mark
+
+
+def _verb_fragments(a: Activity, theme: Theme, now: float, still: bool) -> Fragments:
+    """`forging s2` in the demon's colour with the crest gliding over it."""
+    text = f"{a.verb} {a.step_id}" if a.step_id else a.verb
+    return [((f"fg:{colour}" if colour else "") + (" bold" if bold else ""), piece)
+            for piece, colour, bold in theme.shimmer(text, DEMONS[a.role].color, now, still)]  # fmt: skip
+
+
 def _activity_fragments(a: Activity, theme: Theme, now: float, reduced_motion: bool = False, width: int = FULL_WIDTH) -> Fragments:
     """Full (>= 100 columns): `✧ ◆ Maxwell building s2 · 2/3 · 1:23 · Esc stop`; compact (60 to 99): `✧ ◆ Maxwell s2 · 2/3 · 1:23`;
     minimal (< 60): `◆ 2/3 1:23`. The spinner frame and the glyph are in the working demon's colour."""
@@ -148,9 +168,14 @@ def _activity_fragments(a: Activity, theme: Theme, now: float, reduced_motion: b
     if width < COMPACT_WIDTH:
         glyph = theme.demon_glyph(a.role)
         body = " ".join(x for x in (progress, elapsed) if x)
-        return [(demon, glyph), (text, f" {'stopping' if a.state == 'stopping' else body}")]
+        head = f"{mark} {glyph}" if a.verb else glyph
+        return [(demon, head), (text, f" {'stopping' if a.state == 'stopping' else body}")]
     parts: Fragments = [(demon, f"{mark} {demon_label(a.role)}")]
-    if width >= FULL_WIDTH:
+    if a.verb:
+        parts += [(text, " "), *_verb_fragments(a, theme, now, reduced_motion)]
+        if width >= FULL_WIDTH and a.latest and a.state == "working":
+            parts.append((dim, f"{dot}{_latest(a, theme)}"))
+    elif width >= FULL_WIDTH:
         parts.append((text, f" {a.phase}"))
     elif a.step_id:
         parts.append((text, f" {a.step_id}"))
@@ -193,6 +218,8 @@ def status_row(data: ToolbarData, activity: Activity | None, theme: Theme, width
                 left = []
         else:
             groups.pop(what, None)
+    if activity is not None and activity.latest and not fits():  # rather no tool call than a cut row
+        left = _activity_fragments(replace(activity, latest=""), theme, now, reduced_motion, width)
     right = _join(list(groups.values()), theme)
     if left and margin + _length(left) + margin + _length(right) > width:
         left = _clip(left, max(0, width - margin * 2 - _length(right)))  # a long phase is cut before the numbers are

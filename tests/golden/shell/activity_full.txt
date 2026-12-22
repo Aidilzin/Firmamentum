@@ -1,0 +1,4 @@
+  # Maxwell > Read src/practice/text.py
+  # Maxwell > Edit src/practice/text.py
+  # Maxwell > Bash orch-test
+  # Maxwell > +5 more

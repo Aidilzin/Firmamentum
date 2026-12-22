@@ -16,11 +16,16 @@ PHASE_WORD = {"builder": "building", "reviewer": "reviewing", "repair": "repairi
 
 @dataclass(frozen=True)
 class Line:
-    kind: str  # line | demon | private (shown, not recorded)
+    kind: str  # line | demon | private (shown, not recorded) | activity (a tool call)
     text: str
     attr: str | None = None  # a palette attribute for a `line`
     role: str | None = None  # the demon of a `demon` line
     record: bool = True  # False: a `line` the transcript never gets
+    tool: str = ""  # `activity`: the tool and its target, both from the agent
+    target: str = ""
+    more: int = 0  # > 0: the summary of a burst
+    run_id: str | None = None
+    call_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +59,11 @@ def progress_for(event: ev.RunEvent, previous: Progress | None) -> Progress | No
 
 def event_lines(event: ev.RunEvent, seen: set[str]) -> list[Line]:
     """The lines an event adds to the screen. `seen` is the set of demons already named (the first mention shows the role)."""
+    if isinstance(event, ev.AgentActivity):
+        if event.quiet:  # part of a burst: the status row shows it, and "+N more" counts it
+            return []
+        return [Line("activity", "", role=event.role, record=False, tool=event.tool, target=event.target, more=event.more,
+                     run_id=event.run_id or None, call_id=event.call_id)]  # fmt: skip
     if isinstance(event, ev.Note):
         return [Line("line", demonize(event.text, seen), "dim", record=event.record)]
     if isinstance(event, ev.Show):
