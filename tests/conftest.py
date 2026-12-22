@@ -67,6 +67,18 @@ TIMING_TESTS = {
         "test_cancel_during_a_blocked_call_from_another_thread", "test_a_slow_consumer_thread_does_not_slow_the_executor",
         "test_rendering_while_events_arrive_does_not_race",
     },
+    "test_process_stream.py": {
+        "test_cancel_ends_a_streaming_child_and_its_grandchild", "test_timeout_ends_a_streaming_child_and_its_grandchild",
+        "test_an_interrupt_while_streaming_ends_the_whole_tree", "test_third_ctrl_c_ends_the_job_even_when_taskkill_does_nothing",
+        "test_a_child_that_closes_its_output_and_hangs_still_times_out", "test_a_silent_orphan_is_ended_and_the_call_succeeds",
+        "test_a_chatty_orphan_cannot_hold_the_call_or_spoil_its_result",
+        "test_output_already_read_is_kept_however_slowly_it_is_parsed",
+        "test_the_time_limit_does_not_apply_once_the_child_has_exited", "test_what_a_child_leaves_running_is_ended_with_the_call",
+        "test_a_chatty_writer_the_job_cannot_end_still_does_not_hold_the_call",
+        "test_a_child_that_cannot_be_contained_never_runs", "test_an_interrupt_while_containing_leaves_nothing_running",
+        "test_resume_fails_when_there_is_no_suspended_thread_to_wake",
+        "test_a_containment_failure_starts_no_cooldown_and_no_fallback", "test_a_call_works_when_orch_is_already_inside_a_job",
+    },
     "test_shell_complete.py": {"test_the_right_arrow_accepts_the_grey_suggestion_from_history"},
     "test_runlock.py": {
         "test_lock_held_by_another_process_dies_with_it", "test_beat_rewrites_the_heartbeat_without_losing_the_lock",
