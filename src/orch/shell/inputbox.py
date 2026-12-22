@@ -113,6 +113,8 @@ class InputBox:
         self.notify: Callable[[str], None] = self.notices.append
         self.show_sheet: Callable[[], None] = lambda: None  # `?` on an empty line; the loop points it at the console
         self.resize = ResizeWatch()
+        self._styled_for: Theme | None = None  # the theme `_built_style` was made from
+        self._built_style: Style | None = None
 
     @property
     def theme(self) -> Theme:
@@ -132,11 +134,17 @@ class InputBox:
 
     # ---- what a line is made of ----
     def _style(self) -> Style:
-        return Style.from_dict({
-            "auto-suggestion": pt_style(self.theme, "dim") or "italic",
-            "search-toolbar": pt_style(self.theme, "dim"),
-            "search-toolbar.text": pt_style(self.theme, "text"),
-        })  # fmt: skip
+        """One `Style` per theme: prompt_toolkit repaints the whole box whenever it is handed a new one. The session makes a
+        new `Theme` when the theme, ASCII or colour setting changes."""
+        theme = self.theme
+        if theme is not self._styled_for:
+            self._styled_for = theme
+            self._built_style = Style.from_dict({
+                "auto-suggestion": pt_style(theme, "dim") or "italic",
+                "search-toolbar": pt_style(theme, "dim"),
+                "search-toolbar.text": pt_style(theme, "text"),
+            })  # fmt: skip
+        return self._built_style
 
     def _prompt(self, mark: str | None) -> list[tuple[str, str]]:
         t = self.theme
