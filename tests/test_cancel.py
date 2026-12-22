@@ -23,6 +23,7 @@ from orch.adapters.common import parse_process_json
 from orch.adapters.fake import FakeAdapter
 from orch.adapters.process import ProcessOutput, run_process
 from orch.config import ResolvedRepo, load_config
+from orch.events import PhaseChanged
 from orch.router import call_role
 from orch.runs import load_meta
 
@@ -237,11 +238,21 @@ def test_cancel_during_review_resumes_at_review_without_a_new_build(env):
     assert ex2.resume().status == "done" and len(fb2.requests) == 1
 
 
+def cancel_once_testing(ex):
+    """Cancel 1 s after the step's tests start. A timer from the start of the run can fire during the build on a slow machine."""
+
+    def watch(event):
+        if isinstance(event, PhaseChanged) and event.phase == "tests":
+            threading.Timer(1.0, ex.cancel).start()
+
+    ex.on_event = watch
+
+
 def test_cancel_during_the_tests_kills_the_test_process_and_resumes_at_tests(env):
     repo, setup, executor = env
     run_dir, rr = one_step(setup, test_command=SLEEP_CMD)
     ex, _ = executor(run_dir, rr, [edit({"src/s1.py": "a\n"})])
-    threading.Timer(2.0, ex.cancel).start()
+    cancel_once_testing(ex)
     t0 = time.perf_counter()
     out = ex.start()
     assert out.status == "cancelled" and time.perf_counter() - t0 < 30

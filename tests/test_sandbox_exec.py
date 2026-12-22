@@ -5,7 +5,7 @@ import shlex
 import threading
 import time
 
-from test_cancel import SLEEP_CMD, one_step
+from test_cancel import SLEEP_CMD, cancel_once_testing, one_step
 from test_executor import FILE_CMD, PASS_CMD, edit, env, report  # noqa: F401  (env is a fixture)
 from test_sandbox_run import exits
 
@@ -142,7 +142,7 @@ def test_a_timeout_in_the_container_is_a_failed_test_not_an_infra_stop(env, fake
 def test_cancel_during_the_tests_stops_the_container_and_resumes_at_tests(env, fake_docker):
     repo, run_dir, rr, executor = started(env, test_command=SLEEP_CMD)
     ex, _ = executor(run_dir, rr, [edit({"src/s1.py": "a\n"})])
-    threading.Timer(2.0, ex.cancel).start()
+    cancel_once_testing(ex)
     t0 = time.perf_counter()
     out = ex.start()
     assert out.status == "cancelled" and time.perf_counter() - t0 < 30
@@ -199,7 +199,7 @@ def test_resume_approve_and_answer_sweep_too(env, fake_docker):
     # resume: a cancelled run
     run_dir, rr = one_step(setup, test_command=SLEEP_CMD)
     ex, _ = executor(run_dir, rr, [edit({"src/s1.py": "a"})])
-    threading.Timer(1.5, ex.cancel).start()
+    cancel_once_testing(ex)
     assert ex.start().status == "cancelled"
     fake_docker.plant(run_dir.name)
     n = len(fake_docker.calls)
