@@ -19,7 +19,7 @@ META = {"steps": {"s1": {"status": "running"}, "s2": {"status": "pending"}}}
 def make(write=None, buf_size=500):
     out: list[str] = []
     console = ShellConsole(lambda: THEME, write=write or out.append, width=80)
-    shell = SimpleNamespace(run_id=None, activity=None)
+    shell = SimpleNamespace(invalidate=lambda: None, run_id=None, activity=None)
     return RunController(console, shell, buf_size=buf_size), shell, out
 
 

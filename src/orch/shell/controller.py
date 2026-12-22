@@ -207,6 +207,7 @@ class RunController:
         job, result = self.job, self._result
         self.job, self._ctx, self._thread = None, None, None
         self.shell.activity = None
+        self.shell.invalidate()  # the row's run status and tokens are from before the job ended
         self.presses = 0
         value, error = result if result is not None else (None, None)
         if error is not None:

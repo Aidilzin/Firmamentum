@@ -46,8 +46,8 @@ def box(s):
 
 
 def standing(s, typed="type / for commands", status=""):
-    """Wait until the box stands whole with `typed` in it and `status` under it. Not `settle()`: a box that was open while a job
-    ran keeps redrawing after it, so the screen may never count as settled."""
+    """Wait until the box stands whole with `typed` in it and `status` under it. It says which part is missing
+    when it fails, which `settle()` cannot."""
 
     def ready():
         got = box(s)
@@ -141,3 +141,11 @@ def test_the_transcript_keeps_no_call_and_no_word_of_the_agent(tty, tmp_path):
     kept = "".join(p.read_text(encoding="utf-8") for p in (s.local / "orch" / "transcripts").glob("*.jsonl"))
     assert "/plan add storage" in kept  # the transcript was written
     assert "file_" not in kept and "SENTINEL" not in kept and "SENTINEL" not in s.raw
+
+
+def test_the_screen_settles_once_the_job_is_over(tty, tmp_path):
+    s, gate = streaming(tty, tmp_path)
+    gate.touch()
+    s.wait_for("Which database?")
+    s.settle()  # no key was pressed: the box must stop redrawing by itself
+    standing(s, status="needs you: answer")

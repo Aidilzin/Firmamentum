@@ -121,3 +121,88 @@ def test_ghost_text_shows_the_rest_of_a_history_line_but_not_in_a_question_box_o
     assert "/status now" in "\n".join(screen)  # typed "/sta" plus the grey "tus now"
     _, screen, _ = type_into_box(session, "/sta", setup=_with_history("/status now"), plain=True)
     assert "tus now" not in "\n".join(screen)
+
+
+# ---- redraws ----
+
+
+def _job_that_ends(marks, size=None):
+    """A setup for `type_into_box`: a job works for 0.6 s, then leaves a question. `marks` gets the box's redraw count when the job
+    ends, half a second later and two seconds after that; with `size` the window is then narrowed to 60 columns."""
+    import threading
+    import time
+
+    from orch.shell.console import ShellConsole
+    from orch.shell.toolbar import Activity
+
+    def setup(box, shell):
+        shell.activity = Activity("builder", "building s2", 0.0)
+        box.console = ShellConsole(lambda: shell.session.theme, write=lambda text: None, width=80)
+        box.console.repaint = lambda rows: marks.append("repaint")
+        start = time.monotonic()
+
+        def pump():
+            if shell.activity is not None and time.monotonic() - start > 0.6:
+                shell.activity = None
+                shell.pause = Activity("builder", "needs you", 0.0, step_id="s2", state="needs_you", note="approve s2")
+                shell.pause_run = shell.run_id
+                marks.append(box.app.render_counter)
+                threading.Thread(target=watch, daemon=True).start()
+
+        def watch():
+            time.sleep(0.5)
+            marks.append(box.app.render_counter)
+            time.sleep(2.0)
+            marks.append(box.app.render_counter)
+            if size is not None:
+                size[1] = 60
+
+        box.pump = pump
+
+    return setup
+
+
+def test_an_idle_box_stops_redrawing_when_its_job_ends_and_shows_needs_you(tmp_path):
+    marks = []
+    _, screen, _ = type_into_box(unicode_session(tmp_path), "", setup=_job_that_ends(marks), wait=3.4)
+    ended, settled, later = marks
+    assert ended >= 4  # it did redraw while the job worked
+    assert later == settled  # not once in two idle seconds
+    assert "needs you: approve s2" in "\n".join(screen) or "needs you s2" in "\n".join(screen)
+
+
+def test_a_resize_is_still_noticed_after_the_box_went_idle(tmp_path):
+    marks, size = [], [24, 80]
+    _, screen, _ = type_into_box(unicode_session(tmp_path), "", setup=_job_that_ends(marks, size), wait=4.6, size=size)
+    assert marks[1] == marks[2] and marks[3:] in (["repaint"], ["repaint"] * 2)  # twice when prompt_toolkit's own size check comes later
+    assert len(screen[0]) == 60 and screen[0].endswith("╮")
+
+
+def test_at_an_approval_stop_the_row_shows_the_real_run_status_without_a_key(tmp_path):
+    import json
+    import threading
+
+    from orch.shell.console import ShellConsole
+    from orch.shell.controller import Job, RunController
+    from shell_helpers import RUN_ID, make_run
+
+    session = unicode_session(tmp_path)
+    meta = make_run(tmp_path, status="planned") / "meta.json"
+    before = []
+
+    def setup(box, shell):
+        shell.run_id = RUN_ID
+        box.console = ShellConsole(lambda: shell.session.theme, write=lambda text: None, width=130, bell=lambda: None)
+        shell.controller = RunController(box.console, shell)
+        box.pump, box.job_active = shell.controller.pump, lambda: shell.controller.active
+        before.append(shell.glance().run_status)  # cached for 30 s from here
+
+        def work(ctx):
+            threading.Event().wait(0.5)
+            meta.write_text(json.dumps({**json.loads(meta.read_text("utf-8")), "status": "awaiting_approval"}), encoding="utf-8")
+
+        shell.controller.start(Job("exec", work, lambda _: shell.controller.pause("awaiting_approval", "s1"), run_id=RUN_ID))
+
+    _, screen, _ = type_into_box(session, "", setup=setup, size=(24, 130), wait=2.0)  # no key until the screen was copied
+    row = next(line for line in screen if "needs you: approve s1" in line)
+    assert before == ["planned"] and "awaiting_approval" in row and "planned" not in row

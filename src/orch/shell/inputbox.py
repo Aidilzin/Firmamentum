@@ -348,7 +348,6 @@ class InputBox:
             erase_when_done=True,
         )
         app.ttimeoutlen, app.timeoutlen = (0.05 if self.job_active() else self.ttimeoutlen), self.timeoutlen  # a lone Esc must stop a run quickly
-        app.refresh_interval = self.refresh_seconds(self.shell.activity is not None)
         redraw_after_resize = app._on_resize
 
         def on_resize() -> None:
@@ -359,7 +358,11 @@ class InputBox:
         apps.append(app)
         self.app = app
         try:
-            result = app.run(pre_run=lambda: app.create_background_task(self._tick(app, buffer, plain)))
+            def start_tasks() -> None:
+                app.create_background_task(self._tick(app, buffer, plain))
+                app.create_background_task(self._animate(app))
+
+            result = app.run(pre_run=start_tasks)
         except BaseException:
             if not plain:
                 self.resize.reset()
@@ -369,6 +372,15 @@ class InputBox:
         return result
 
     TICK_S = 0.1  # how often a running job is pumped while the box is open
+
+    async def _animate(self, app: Application) -> None:
+        """Redraw the status row while a job works, and once more when it ends. Not prompt_toolkit's `refresh_interval`: it is read
+        only when the application starts, so a box open when a job ended went on redrawing until the next input."""
+        while True:
+            interval = self.refresh_seconds(self.shell.activity is not None)
+            await asyncio.sleep(interval or self.TICK_S)
+            if interval is not None:
+                app.invalidate()
 
     async def _tick(self, app: Application, buffer: Buffer, plain: bool = False) -> None:
         """While the box is open, show what a running job produced: pump it (every write is deferred), then print it above the
@@ -386,7 +398,6 @@ class InputBox:
                     job_ended_repaint = self.pump() is True  # controller.pump() returns int line count; only bool True requests repaint
                 finally:
                     self.console.defer = False
-                app.refresh_interval = self.refresh_seconds(self.shell.activity is not None)
                 app.ttimeoutlen = 0.05 if self.job_active() else self.ttimeoutlen
             if repaint or job_ended_repaint:
                 async with in_terminal():  # the box is erased, the screen cleared and the newest blocks printed fresh, the box drawn under them
@@ -395,6 +406,6 @@ class InputBox:
             elif self.console.pending:
                 async with in_terminal():
                     self.console.flush()
-                app.invalidate()  # idle ticks draw nothing at all: the status row redraws by `refresh_interval` while a job works
+                app.invalidate()  # idle ticks draw nothing at all: the status row is redrawn by `_animate` while a job works
             if not buffer.text and self.drain_ready():
                 app.exit(result="")  # the job ended with lines queued: hand control back to the loop, which runs them
