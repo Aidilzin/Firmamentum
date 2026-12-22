@@ -139,8 +139,8 @@ Goal: feel as polished as Claude Code or Antigravity CLI, but with its own ident
 
 1. 6a: identity, theme module, wordmark, constellation progress, `firm doctor`.
 2. 6b: interactive shell with slash commands.
-3. 6c: streaming demon activity (`stream-json` parsing in both adapters).
-4. 6d: inline approvals, diff viewer, `firm init`, Windows toast when a run stops.
+3. 6c: streaming demon activity (`stream-json` parsing in both adapters). Done except the final real check; see `docs/phase6c-notes.md`.
+4. 6d: inline approvals, diff viewer, `firm init`, Windows toast when a run stops. From 6c: show planning activity in one-shot `orch run`, and make planning hold the run lock, so `orch clean` cannot remove the streams of a run that is still planning.
 
 **Decisions (11 Nov 2026)**
 
@@ -167,10 +167,10 @@ The terminal keeps its own background; orch never paints one.
 
 A wishlist of chat-agent TUI features (from Gemini) was checked against what orch is: an orchestrator of `claude -p` and `agy` workers, with no context window of its own and no per-token cost.
 
-- **Inline stays the default** through 6b, 6c and 6d. Full-screen comes later as 6e (input box pinned to the bottom, orch's own scrollable transcript). To keep that cheap, the shell keeps its transcript as a list of rendered blocks, not raw prints.
+- **Inline stays the default** through 6b, 6c and 6d. Full-screen comes later as 6e (input box pinned to the bottom, orch's own scrollable transcript, folding a demon's activity lines with Ctrl+O). To keep that cheap, the shell keeps its transcript as a list of rendered blocks, not raw prints.
 - **Add in 6b (cheap with prompt_toolkit):** multi-line input (Ctrl+J), Ctrl+R history search, ghost text from history, Ctrl+G opens `$EDITOR`, `?` cheat sheet, terminal tab title, `reduced_motion`, and `mono` and `high-contrast` themes with a contrast test.
 - **Run controller (rest of 6b):** Esc or `/stop` interrupts and keeps finished steps, typing during a run queues the message (Up pulls it back), and the status bar adapts to the window width.
-- **6c:** shimmer spinner in each demon's colour, night-sky verbs, and collapsible per-demon sections (Ctrl+O).
+- **6c:** shimmer spinner in each demon's colour and night-sky verbs. (Collapsible per-demon sections with Ctrl+O moved to 6e.)
 - **6d:** the plan review panel is the inline approval, plus coloured diffs, `orch init` as the first-run wizard, and a bell or toast when approval is needed.
 - **Changed to fit orch:** usage and cooldown per demon instead of cost and context %; Shift+Tab cycles the review setting; `/rewind` to a run step using worktree commits (after 6d); `@` file completion; paste chips for long tasks.
 - **Skipped:** `!` shell commands and `/statusline` scripts (orch only runs the configured test command); thinking blocks and `/context` (no context window to show); vim mode, key remapping, session switcher, mouse modes and skin hot-swap (parked after 6d); `/btw` (`/ask` covers it).
