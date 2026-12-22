@@ -66,7 +66,7 @@ def test_a_stream_leaves_the_typed_line_and_the_box_intact(tty, tmp_path, gap):
     s.type(TYPED)
     seen = newest(s)
     until(s, lambda: newest(s) > seen, "no call arrived after the typing")  # it really was streaming meanwhile
-    above, typed, status = until(s, lambda: box(s), "the box never stood whole")
+    above, typed, status = standing(s, TYPED)  # whole, with the last typed letters drawn
     assert typed.startswith(f"│ › {TYPED}") and "Laplace charting" in status
     assert all("│" not in line and "╰" not in line for line in above if NUMBER.search(line))  # no call landed in a box
     gate.touch()
