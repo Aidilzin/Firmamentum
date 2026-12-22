@@ -79,6 +79,9 @@ TIMING_TESTS = {
         "test_resume_fails_when_there_is_no_suspended_thread_to_wake",
         "test_a_containment_failure_starts_no_cooldown_and_no_fallback", "test_a_call_works_when_orch_is_already_inside_a_job",
     },
+    "test_stream_parse.py": {
+        "test_a_chatty_orphan_still_gives_an_ok_result", "test_a_time_limit_says_when_a_complete_result_had_arrived",
+    },
     "test_shell_complete.py": {"test_the_right_arrow_accepts_the_grey_suggestion_from_history"},
     "test_runlock.py": {
         "test_lock_held_by_another_process_dies_with_it", "test_beat_rewrites_the_heartbeat_without_losing_the_lock",

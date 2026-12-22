@@ -23,7 +23,7 @@ def test_claude_prompt_on_stdin_and_flags(monkeypatch):
     spec = ClaudeCodeAdapter().build_command(req)
     assert spec.stdin_text == "hello"
     assert "hello" not in spec.argv
-    assert spec.argv[:4] == ["claude", "-p", "--output-format", "json"]
+    assert spec.argv[:5] == ["claude", "-p", "--output-format", "stream-json", "--verbose"]
     assert spec.argv[spec.argv.index("--model") + 1] == "sonnet"
     assert json.loads(spec.argv[spec.argv.index("--json-schema") + 1]) == schema
     assert spec.argv[spec.argv.index("--resume") + 1] == "abc"
@@ -35,7 +35,7 @@ def test_claude_prompt_on_stdin_and_flags(monkeypatch):
 
 def test_claude_minimal_command_has_no_optional_flags():
     spec = ClaudeCodeAdapter().build_command(AgentRequest(prompt="p", cwd=Path(".")))
-    assert spec.argv == ["claude", "-p", "--output-format", "json"]
+    assert spec.argv == ["claude", "-p", "--output-format", "stream-json", "--verbose"]
 
 
 def test_agy_prompt_is_last_argv_as_p_equals(tmp_path):
@@ -45,7 +45,7 @@ def test_agy_prompt_is_last_argv_as_p_equals(tmp_path):
     spec = AntigravityAdapter().build_command(req)
     assert spec.argv[-1] == '-p=line1\n"PONG"'
     assert "-p" not in spec.argv
-    assert spec.argv[:3] == ["agy", "--output-format", "json"]
+    assert spec.argv[:3] == ["agy", "--output-format", "stream-json"]
     assert spec.argv[spec.argv.index("--model") + 1] == "m"
     assert spec.argv[spec.argv.index("--conversation") + 1] == "cid"
     assert spec.prompt_file is None

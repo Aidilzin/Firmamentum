@@ -1,4 +1,4 @@
-"""Antigravity adapter: `agy --output-format json ... -p=<prompt>` (agy cannot read stdin)."""
+"""Antigravity adapter: `agy --output-format stream-json ... -p=<prompt>` (agy cannot read stdin)."""
 
 from __future__ import annotations
 
@@ -8,8 +8,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .base import AgentAdapter, AgentRequest, AgentResult, ErrorKind
-from .common import agent_error, parse_process_json
+from .common import agent_error, marked_as_error, parse_process_json
 from .process import ProcessOutput, child_env, run_process
+from .stream import StreamListener
 
 LONG_PROMPT_CHARS = 8000
 
@@ -34,7 +35,7 @@ class AntigravityAdapter(AgentAdapter):
             prompt_file = prompt_dir / f"{prompt_id}.md"
             prompt_file.write_text(prompt, encoding="utf-8")
             prompt = f"Read the file .orch/prompts/{prompt_id}.md and follow its instructions exactly."
-        argv = ["agy", "--output-format", "json"]
+        argv = ["agy", "--output-format", "stream-json"]
         if request.model:
             argv += ["--model", request.model]
         if request.json_schema is not None:
@@ -47,13 +48,13 @@ class AntigravityAdapter(AgentAdapter):
         return CommandSpec(argv=argv, prompt_file=prompt_file, env=child_env(passthrough=request.env_passthrough))
 
     def parse_output(self, out: ProcessOutput, request: AgentRequest) -> AgentResult:
-        data, failed = parse_process_json("agy", out, request.timeout_s)
+        data, failed = parse_process_json("agy", out, request.timeout_s, request.raw_stream_path)
         if failed:
             return failed
         assert data is not None
         text = str(data.get("response") or "").strip()
         status = data.get("status")
-        if status != "SUCCESS":
+        if marked_as_error("agy", data):
             msg = text or f"status={status!r}"
             return agent_error("agy", msg, data, out, session_id=data.get("conversation_id"))
         usage = data.get("usage") or {}
@@ -80,7 +81,13 @@ class AntigravityAdapter(AgentAdapter):
     def run(self, request: AgentRequest) -> AgentResult:
         spec = self.build_command(request)
         try:
-            out = run_process(spec.argv, cwd=request.cwd, env=spec.env, timeout_s=request.timeout_s, cancel=request.cancel)
+            listener = StreamListener("agy", request)
+            out = run_process(
+                spec.argv, cwd=request.cwd, env=spec.env, timeout_s=request.timeout_s, cancel=request.cancel,
+                on_line=listener.line, raw_stdout_path=request.raw_stream_path,
+            )  # on_line is always given: a streaming call is what runs the agent inside a job
+            if out.raw_error:
+                listener.notice(out.raw_error)
             return self.parse_output(out, request)
         finally:
             if spec.prompt_file is not None:

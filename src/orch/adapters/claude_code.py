@@ -1,4 +1,4 @@
-"""Claude Code adapter: `claude -p` with the prompt on stdin."""
+"""Claude Code adapter: `claude -p --output-format stream-json --verbose` with the prompt on stdin."""
 
 from __future__ import annotations
 
@@ -6,8 +6,9 @@ import json
 from dataclasses import dataclass
 
 from .base import AgentAdapter, AgentRequest, AgentResult, ErrorKind
-from .common import agent_error, parse_process_json
+from .common import agent_error, marked_as_error, parse_process_json
 from .process import ProcessOutput, child_env, run_process
+from .stream import StreamListener
 
 # Removed so claude always uses the Pro login instead of billing an API key.
 SCRUBBED_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL")
@@ -33,7 +34,7 @@ class ClaudeCodeAdapter(AgentAdapter):
     name = "claude"
 
     def build_command(self, request: AgentRequest) -> CommandSpec:
-        argv = ["claude", "-p", "--output-format", "json"]
+        argv = ["claude", "-p", "--output-format", "stream-json", "--verbose"]  # stream-json needs --verbose
         if request.model:
             argv += ["--model", request.model]
         if request.json_schema is not None:
@@ -51,12 +52,12 @@ class ClaudeCodeAdapter(AgentAdapter):
         return CommandSpec(argv=argv, env=env, stdin_text=request.prompt)
 
     def parse_output(self, out: ProcessOutput, request: AgentRequest) -> AgentResult:
-        data, failed = parse_process_json("claude", out, request.timeout_s)
+        data, failed = parse_process_json("claude", out, request.timeout_s, request.raw_stream_path)
         if failed:
             return failed
         assert data is not None
         text = str(data.get("result") or "").strip()
-        if data.get("is_error") or data.get("subtype", "success") != "success":
+        if marked_as_error("claude", data):
             msg = text or f"is_error={data.get('is_error')} subtype={data.get('subtype')}"
             return agent_error("claude", msg, data, out, session_id=data.get("session_id"))
         usage = data.get("usage") or {}
@@ -87,10 +88,13 @@ class ClaudeCodeAdapter(AgentAdapter):
 
     def run(self, request: AgentRequest) -> AgentResult:
         spec = self.build_command(request)
+        listener = StreamListener("claude", request)
         out = run_process(
             spec.argv, cwd=request.cwd, env=spec.env, stdin_text=spec.stdin_text, timeout_s=request.timeout_s,
-            cancel=request.cancel,
-        )
+            cancel=request.cancel, on_line=listener.line, raw_stdout_path=request.raw_stream_path,
+        )  # on_line is always given: a streaming call is what runs the agent inside a job
+        if out.raw_error:
+            listener.notice(out.raw_error)
         result = self.parse_output(out, request)
         if result.model == "":
             result.model = request.model

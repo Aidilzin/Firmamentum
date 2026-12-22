@@ -46,10 +46,10 @@ class AgentStreamEvent:
     """One thing a working agent did, seen while its call is still running. Every string comes from the agent: clean it
     before showing it. Tool results are never carried."""
 
-    kind: Literal["tool_use", "assistant_text", "result"]
+    kind: Literal["tool_use", "assistant_text", "result", "notice"]
     tool: str = ""  # tool_use: the tool's name
     target: str = ""  # tool_use: the path, pattern or command it was given
-    text: str = ""  # assistant_text: what the agent wrote
+    text: str = ""  # assistant_text: what the agent wrote; notice: a line for the run log
     tokens: int = 0  # result: total tokens of the call
 
 
