@@ -139,8 +139,14 @@ Goal: feel as polished as Claude Code or Antigravity CLI, but with its own ident
 
 1. 6a: identity, theme module, wordmark, constellation progress, `firm doctor`.
 2. 6b: interactive shell with slash commands.
-3. 6c: streaming demon activity (`stream-json` parsing in both adapters). Done except the final real check; see `docs/phase6c-notes.md`.
-4. 6d: inline approvals, diff viewer, `firm init`, Windows toast when a run stops. From 6c: show planning activity in one-shot `orch run`, and make planning hold the run lock, so `orch clean` cannot remove the streams of a run that is still planning.
+3. 6c: streaming demon activity (`stream-json` parsing in both adapters). Done; see `docs/phase6c-notes.md`.
+4. 6e (before 6d since 24 Dec 2026): full-screen mode. It needs:
+   - the terminal's alternate screen, as Claude Code uses it;
+   - orch's own scrolling;
+   - `/clear` clears only orch's view;
+   - leaving restores the terminal as it was;
+   - inline mode stays as an option.
+5. 6d: inline approvals, diff viewer, `firm init`, Windows toast when a run stops. From 6c: show planning activity in one-shot `orch run`, and make planning hold the run lock, so `orch clean` cannot remove the streams of a run that is still planning. Open from the 6c real check: just after `/approve` the status row says `Maxwell` for up to a second before `testing s1`.
 
 **Decisions (11 Nov 2026)**
 
@@ -167,7 +173,7 @@ The terminal keeps its own background; orch never paints one.
 
 A wishlist of chat-agent TUI features (from Gemini) was checked against what orch is: an orchestrator of `claude -p` and `agy` workers, with no context window of its own and no per-token cost.
 
-- **Inline stays the default** through 6b, 6c and 6d. Full-screen comes later as 6e (input box pinned to the bottom, orch's own scrollable transcript, folding a demon's activity lines with Ctrl+O). To keep that cheap, the shell keeps its transcript as a list of rendered blocks, not raw prints.
+- **Inline stays the default** through 6b and 6c. Full-screen comes next as 6e, before 6d, with inline kept as an option (input box pinned to the bottom, orch's own scrollable transcript, folding a demon's activity lines with Ctrl+O). To keep that cheap, the shell keeps its transcript as a list of rendered blocks, not raw prints.
 - **Add in 6b (cheap with prompt_toolkit):** multi-line input (Ctrl+J), Ctrl+R history search, ghost text from history, Ctrl+G opens `$EDITOR`, `?` cheat sheet, terminal tab title, `reduced_motion`, and `mono` and `high-contrast` themes with a contrast test.
 - **Run controller (rest of 6b):** Esc or `/stop` interrupts and keeps finished steps, typing during a run queues the message (Up pulls it back), and the status bar adapts to the window width.
 - **6c:** shimmer spinner in each demon's colour and night-sky verbs. (Collapsible per-demon sections with Ctrl+O moved to 6e.)
