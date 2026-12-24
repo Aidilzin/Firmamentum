@@ -15,7 +15,7 @@ import time
 from typing import Callable
 
 from prompt_toolkit.application import Application
-from prompt_toolkit.application import in_terminal, run_in_terminal
+from prompt_toolkit.application import run_in_terminal
 from prompt_toolkit.application.current import get_app
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.buffer import Buffer
@@ -33,6 +33,7 @@ from prompt_toolkit.utils import get_cwidth
 
 from ..theme import Theme
 from . import editor
+from .console import above_box
 from .frame import round_frame
 from .menu import MENU_ROWS, as_fragments, menu_rows, order_names
 from .registry import REGISTRY
@@ -312,7 +313,7 @@ class InputBox:
 
         @kb.add("?", filter=Condition(lambda: not plain and not buffer.text) & ~menu_open & ~is_searching)
         def _(event) -> None:
-            run_in_terminal(self.show_sheet)  # printed above the box; the line stays empty
+            asyncio.ensure_future(above_box(event.app, self.show_sheet))  # the line stays empty
 
         @kb.add("up", filter=Condition(lambda: not plain and not buffer.text and self.queue_waits()) & ~menu_open & ~is_searching)
         def _(event) -> None:
@@ -399,7 +400,7 @@ class InputBox:
 
     async def _tick(self, app: Application, buffer: Buffer, plain: bool = False) -> None:
         """While the box is open, show what a running job produced: pump it (every write is deferred), then print it above the
-        box in one go (`in_terminal` erases the box, the text is written, the box is drawn again under it)."""
+        box in one go (see `above_box`)."""
         while True:
             await asyncio.sleep(self.TICK_S)
             if self.console is None:
@@ -415,12 +416,11 @@ class InputBox:
                     self.console.defer = False
                 app.ttimeoutlen = 0.05 if self.job_active() else self.ttimeoutlen
             if repaint or job_ended_repaint:
-                async with in_terminal():  # the box is erased, the screen cleared and the newest blocks printed fresh, the box drawn under them
-                    self.console.repaint(max(1, size.rows - REPAINT_RESERVE))
+                # the screen is cleared and the newest blocks printed fresh, the box drawn under them
+                await above_box(app, lambda: self.console.repaint(max(1, size.rows - REPAINT_RESERVE)))
                 app.invalidate()
             elif self.console.pending:
-                async with in_terminal():
-                    self.console.flush()
+                await above_box(app, self.console.flush)
                 app.invalidate()  # idle ticks draw nothing at all: the status row is redrawn by `_animate` while a job works
             if not buffer.text and self.drain_ready():
                 app.exit(result="")  # the job ended with lines queued: hand control back to the loop, which runs them

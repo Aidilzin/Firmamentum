@@ -166,3 +166,20 @@ def test_the_cost_question_can_be_read_in_a_narrow_window_and_enter_means_no(tty
     s.send("\r")
     s.wait_for("Nothing was spent.")
     assert "Laplace ▸" not in s.text()  # no call was made
+
+
+@pytest.mark.parametrize("keys", ["\x1b", CTRL_C * 3], ids=["esc", "three-ctrl-c"])
+def test_every_synchronized_update_is_closed_in_a_real_terminal(tty, tmp_path, keys):
+    s, _ = streaming(tty, tmp_path, "0.005")
+    s.send(keys)
+    s.wait_for(re.compile("cancelled|orch closed", re.I))
+    deadline = time.monotonic() + 15
+    while s.alive() and time.monotonic() < deadline:  # three Ctrl-C leave at once, or only stop the job if it ended in between
+        try:
+            s.send("\x04")
+        except (EOFError, OSError):
+            break
+        time.sleep(0.3)
+    s.wait_exit()
+    marks = re.findall("\x1b\\[\\?2026([hl])", s.raw)
+    assert marks and marks == ["h", "l"] * (len(marks) // 2)

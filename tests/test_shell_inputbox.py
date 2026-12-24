@@ -1,5 +1,7 @@
 """The input box: its screen (drawn into a Vt100 output kept in memory), its keys and its fallbacks. No real terminal, no CLI."""
 
+import asyncio
+
 import pytest
 
 from orch.session import Session
@@ -237,3 +239,110 @@ def test_a_question_moves_into_the_edge_when_it_fits_exactly(tmp_path):
     for columns, above in ((len(RUN_QUESTION) + 4, False), (len(RUN_QUESTION) + 3, True)):
         _, screen, _ = type_into_box(unicode_session(tmp_path), "", setup=_question(RUN_QUESTION), size=(24, columns))
         assert screen[0].startswith("╭") != above and "too small" not in "\n".join(screen)
+
+
+# ---- one update: the box never blinks when lines print above it ----
+
+
+def _outside_updates(raw, size=(24, 80)):
+    """Play `raw` on an emulated terminal. Returns how many synchronized updates it holds and what was written, outside them and
+    while the box was open, that left the screen without a whole box. Fails unless every update is closed before the next opens."""
+    import re
+
+    pyte = pytest.importorskip("pyte")
+    from orch.shell.console import SYNC_BEGIN, SYNC_END
+
+    screen = pyte.Screen(size[1], size[0])
+    stream = pyte.Stream(screen)
+
+    def whole():
+        rows = screen.display
+        return any(a[0] == "╭" and b[0] == "│" and c[0] == "╰" for a, b, c in zip(rows, rows[1:], rows[2:]))
+
+    parts = re.split(f"({re.escape(SYNC_BEGIN)}|{re.escape(SYNC_END)})", raw)
+    marks = parts[1::2]
+    assert marks == [SYNC_BEGIN, SYNC_END] * (len(marks) // 2)
+    bare, seen = [], False
+    for i, part in enumerate(parts[::2]):
+        if i % 2:
+            stream.feed(part)  # inside an update: the terminal shows none of it yet
+            continue
+        if i and not whole():
+            bare.append("the update itself")
+        if i == len(parts) // 2:
+            break  # after the last update the box is erased because the line was sent
+        for piece in re.split("(?=\x1b)", part):
+            stream.feed(piece)
+            if whole():
+                seen = True
+            elif seen:
+                bare.append(piece)
+    assert seen
+    return len(marks) // 2, bare
+
+
+def _prints(count, seen=None):
+    """A setup: a job that prints a line, then two at once, and so on, `count` times."""
+    from orch.shell.console import ShellConsole
+    from orch.shell.toolbar import Activity
+
+    def setup(box, shell):
+        shell.activity = Activity("builder", "building s2", 0.0)
+        box.console = ShellConsole(lambda: shell.session.theme, width=80)
+        done = []
+
+        def pump():
+            if len(done) < count:
+                done.append(1)
+                for part in range(1 + len(done) % 2):
+                    box.console.line(f"line {len(done)}.{part}")
+
+        box.pump = pump
+
+    return setup
+
+
+def test_lines_print_above_the_box_as_one_update_each(tmp_path):
+    _, screen, raw = type_into_box(unicode_session(tmp_path), "abc", setup=_prints(4), wait=1.0)
+    updates, bare = _outside_updates(raw)
+    assert bare == []
+    assert updates == 4  # the two lines of one tick are one update
+    assert raw.count("╭") == 1 + updates  # and the box is drawn once for each, not twice
+    assert [raw.count(f"line {n}.{part}") for n, part in ((1, 0), (1, 1), (2, 0), (3, 0), (3, 1), (4, 0))] == [1] * 6
+    assert screen[1].startswith("│ › abc")
+
+
+@pytest.mark.parametrize("final", ["\x03", "\x04", "\r"], ids=["ctrl-c", "ctrl-d", "enter"])
+def test_leaving_the_box_while_lines_print_closes_every_update(tmp_path, final):
+    _, _, raw = type_into_box(unicode_session(tmp_path), "", final=final, setup=_prints(1000), wait=0.7)
+    updates, bare = _outside_updates(raw)
+    assert updates >= 3 and bare == []
+
+
+def test_the_cheat_sheet_and_a_line_from_a_key_print_as_one_update(tmp_path):
+    from orch.shell.console import ShellConsole
+
+    def setup(box, shell):
+        box.console = ShellConsole(lambda: shell.session.theme, width=80)
+        box.show_sheet = lambda: box.console.line("the sheet")
+        box.job_active = lambda: True
+        box.on_interrupt = lambda: box.console.line("stopping") or 1
+
+    _, _, raw = type_into_box(unicode_session(tmp_path), "?\x03", final="\x04", setup=setup)
+    updates, bare = _outside_updates(raw)
+    assert (updates, bare) == (2, []) and raw.count("the sheet") == raw.count("stopping") == 1
+
+
+@pytest.mark.parametrize("error", [RuntimeError, KeyboardInterrupt, asyncio.CancelledError, SystemExit])
+def test_an_update_is_closed_on_every_error(error):
+    import io
+
+    from prompt_toolkit.data_structures import Size
+    from prompt_toolkit.output.vt100 import Vt100_Output
+
+    from orch.shell.console import SYNC_BEGIN, SYNC_END, one_update
+
+    raw = io.StringIO()
+    with pytest.raises(error), one_update(Vt100_Output(raw, lambda: Size(24, 80))):
+        raise error()
+    assert raw.getvalue() == SYNC_BEGIN + SYNC_END

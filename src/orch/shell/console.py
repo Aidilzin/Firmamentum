@@ -11,13 +11,17 @@ from __future__ import annotations
 
 import io
 import shutil
-from contextlib import nullcontext
-from typing import Callable, ContextManager
+from asyncio import ensure_future
+from contextlib import contextmanager, nullcontext
+from typing import Callable, ContextManager, Iterator
 
-from prompt_toolkit import print_formatted_text
-from prompt_toolkit.formatted_text import ANSI
-from prompt_toolkit.application.current import get_app_session
+from prompt_toolkit.application import Application, in_terminal
+from prompt_toolkit.application.current import get_app_or_none, get_app_session
+from prompt_toolkit.formatted_text import ANSI, to_formatted_text
+from prompt_toolkit.output import Output
+from prompt_toolkit.renderer import print_formatted_text as print_fragments
 from prompt_toolkit.shortcuts import clear as clear_terminal
+from prompt_toolkit.styles import default_ui_style
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.segment import Segment
 from rich.table import Table
@@ -49,7 +53,7 @@ def clear_visible_screen() -> None:
     """Clear the visible screen and put the cursor on the top line, so the next thing printed starts there. The scrollback is not
     touched. (prompt_toolkit's own `clear` sends `ESC[0;0H`, which only works because terminals treat 0 as 1.)"""
     output = get_app_session().output
-    if type(output).__name__ == "Win32Output":  # the legacy console API has no escape sequences: its own clear is all there is
+    if _legacy(output):  # its own clear is all there is
         clear_terminal()
         return
     output.write_raw(CLEAR_AND_HOME)
@@ -62,8 +66,50 @@ def _terminal_title(text: str) -> None:
     output.flush()
 
 
+def _legacy(output: Output) -> bool:
+    """The old Windows console API: it has no escape sequences and would show them as text."""
+    return type(output).__name__ == "Win32Output"
+
+
+SYNC_BEGIN, SYNC_END = "\x1b[?2026h", "\x1b[?2026l"  # synchronized output; a terminal that does not know it ignores it
+
+
+@contextmanager
+def one_update(output: Output) -> Iterator[None]:
+    """The terminal shows what is written inside all at once. Always closed, or the terminal would stand still."""
+    if _legacy(output):
+        yield
+        return
+    output.write_raw(SYNC_BEGIN)
+    output.flush()
+    try:
+        yield
+    finally:
+        output.write_raw(SYNC_END)
+        output.flush()
+
+
+async def above_box(app: Application, write: Callable[[], object]) -> None:
+    """Erase the open box, call `write`, and draw the box again under what it wrote, as one update: the box never blinks."""
+    with one_update(app.output):
+        async with in_terminal():
+            write()
+
+
 def _write_ansi(s: str) -> None:
-    print_formatted_text(ANSI(s), end="")
+    """Print now when no box is in the way, else above the box. Not `print_formatted_text`: with a box open it always prints later,
+    in an erase and redraw of its own, even when the box is erased already."""
+    output = get_app_session().output
+
+    def write() -> None:
+        print_fragments(output, to_formatted_text(ANSI(s)), default_ui_style())
+        output.flush()
+
+    app = get_app_or_none()
+    if app is None or app.loop is None or app._running_in_terminal:
+        write()
+    else:
+        app.loop.call_soon_threadsafe(lambda: ensure_future(above_box(app, write)))
 
 
 class ShellConsole:
