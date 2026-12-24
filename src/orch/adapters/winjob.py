@@ -28,6 +28,8 @@ if IS_WINDOWS:
     from ctypes import wintypes
 
     CREATE_SUSPENDED = 0x00000004
+    # A hidden console of its own: `claude` sets the title of the console it is in, and in ours that is the tab's title.
+    _FLAGS = CREATE_SUSPENDED | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
     _KILL_ON_JOB_CLOSE = 0x2000
     _EXTENDED_LIMIT_INFORMATION = 9
     _TH32CS_SNAPTHREAD = 0x00000004
@@ -169,7 +171,8 @@ def _discard(proc: subprocess.Popen) -> None:
 def spawn(
     argv: list[str], *, on_contained: Callable[[subprocess.Popen, Job], None] | None = None, **popen_kwargs
 ) -> tuple[subprocess.Popen, Job]:
-    """`Popen(argv)` inside a job of its own. `on_contained` is called once the child is held and before it runs.
+    """`Popen(argv)` inside a job of its own and, on Windows, a hidden console of its own. `on_contained` is called
+    once the child is held and before it runs.
 
     Raises what `Popen` raises when the program cannot be started, and ContainmentError when it cannot be contained; in both
     cases, and on any interrupt, nothing is left running."""
@@ -182,7 +185,7 @@ def spawn(
     job = Job(handle=_create_job())
     proc = None
     try:
-        proc = subprocess.Popen(argv, creationflags=CREATE_SUSPENDED | subprocess.CREATE_NEW_PROCESS_GROUP, **popen_kwargs)
+        proc = subprocess.Popen(argv, creationflags=_FLAGS, **popen_kwargs)
         _assign(job.handle, int(proc._handle))
         if on_contained is not None:
             on_contained(proc, job)

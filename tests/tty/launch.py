@@ -13,6 +13,7 @@ from orch import cli, sandbox  # noqa: E402
 from orch.shell import state as shell_state  # noqa: E402
 from orch.adapters.base import AgentResult, AgentStreamEvent, ErrorKind  # noqa: E402
 from orch.adapters.fake import FakeAdapter  # noqa: E402
+from orch.adapters.process import run_process  # noqa: E402
 from docker_sim import DockerSim  # noqa: E402
 
 
@@ -55,6 +56,29 @@ class StreamingAdapter(FakeAdapter):
         return AgentResult(agent=self._agent, ok=True, error_kind=ErrorKind.OK, structured=ASKING_PLAN, session_id="p", total_tokens=70)
 
 
+GRABS_THE_TITLE = """
+import ctypes, os, sys, time
+ctypes.windll.kernel32.SetConsoleTitleW("HIJACKED by the API")
+time.sleep(0.3)
+with open("CONOUT$", "w") as console:
+    console.write("\\x1b]0;HIJACKED by an escape\\x07HIJACKED text")
+time.sleep(0.3)
+with open(sys.argv[1] + ".tmp", "w") as f:
+    f.write(str(os.getpid()))
+os.replace(sys.argv[1] + ".tmp", sys.argv[1])
+time.sleep(120)
+"""
+
+
+class TitleAdapter(FakeAdapter):
+    """ORCH_TTY_FAKE=title: a real child, started as the agent CLIs are, that tries to take over the terminal's title as `claude`
+    does. It writes its pid to the file named by ORCH_TTY_GATE when it has tried, then waits to be stopped."""
+
+    def run(self, request):
+        run_process([sys.executable, "-c", GRABS_THE_TITLE, os.environ["ORCH_TTY_GATE"]], cwd=request.cwd, cancel=request.cancel, on_line=lambda line: None)
+        return AgentResult(agent=self._agent, ok=False, error_kind=ErrorKind.CANCELLED, text="")
+
+
 def make_adapter(name):
     name = getattr(name, "value", name)  # the one-shot commands pass an enum, the shell a string
     if os.environ.get("ORCH_TTY_FAKE") == "block":
@@ -63,6 +87,8 @@ def make_adapter(name):
         return FakeAdapter([AgentResult(agent=name, ok=True, error_kind=ErrorKind.OK, structured=ASKING_PLAN, session_id="p", total_tokens=70)] * 3, agent_name=name)
     if os.environ.get("ORCH_TTY_FAKE") == "stream":
         return StreamingAdapter(agent_name=name)
+    if os.environ.get("ORCH_TTY_FAKE") == "title":
+        return TitleAdapter(agent_name=name)
     if os.environ.get("ORCH_TTY_FAKE") == "stubborn":
         return StubbornAdapter(agent_name=name)
     return FakeAdapter(text=os.environ.get("ORCH_TTY_REPLY", "PONG"), agent_name=name)
