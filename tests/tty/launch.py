@@ -118,11 +118,25 @@ def make_adapter(name):
         return TitleAdapter(agent_name=name)
     if os.environ.get("ORCH_TTY_FAKE") == "work":
         return WorkingAdapter(agent_name=name)
+    if os.environ.get("ORCH_TTY_FAKE") == "demo":
+        return demo.make_adapter(name)
     if os.environ.get("ORCH_TTY_FAKE") == "stubborn":
         return StubbornAdapter(agent_name=name)
     return FakeAdapter(text=os.environ.get("ORCH_TTY_REPLY", "PONG"), agent_name=name)
 
 
+if os.environ.get("ORCH_TTY_FAKE") == "demo":
+    import demo
+    from orch.shell import loop as shell_loop
+
+    demo.guard(Path(os.environ["ORCH_DEMO_ROOT"]))
+    welcome = shell_loop._show_welcome
+
+    def welcome_to_the_demo(shell, console):
+        welcome(shell, console)
+        console.line("Demo: the agents are scripted and the repo is a practice one. Up, then Enter, starts a run.", "warning")
+
+    shell_loop._show_welcome = welcome_to_the_demo
 if os.environ.get("ORCH_TTY_BREAK_LOOP"):  # the loop fails (`raise`) or stands still (`stick`) on `/version`
     from orch.shell import dispatch
 
