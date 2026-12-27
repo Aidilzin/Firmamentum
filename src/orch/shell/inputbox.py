@@ -26,6 +26,7 @@ from prompt_toolkit.history import History, InMemoryHistory
 from prompt_toolkit.key_binding import KeyBindings, KeyBindingsBase, merge_key_bindings
 from prompt_toolkit.key_binding.bindings.auto_suggest import load_auto_suggest_bindings
 from prompt_toolkit.layout import ConditionalContainer, Dimension, HSplit, Layout, Window
+from prompt_toolkit.layout.containers import AnyContainer
 from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl
 from prompt_toolkit.widgets import SearchToolbar
 from prompt_toolkit.layout.processors import AppendAutoSuggestion, BeforeInput, Processor, Transformation, TransformationInput
@@ -43,6 +44,7 @@ from .toolbar import pt_style, status_row
 from .types import LeaveNow
 
 PLACEHOLDER = "type / for commands"
+Mark = str | None | Callable[[], str | None]  # what stands before the text; None is the theme's `›`
 
 
 class _Placeholder(Processor):
@@ -108,6 +110,8 @@ class BoxParts:
 
 
 class InputBox:
+    keeps_text = True  # after Enter the text stays in the buffer (the box goes away); a box that stays is emptied
+
     def __init__(self, source: StateSource, history: History, completer: Completer, clock: Callable[[], float] = time.monotonic) -> None:
         self.source, self.history, self.completer, self.clock = source, history, completer, clock
         self.ttimeoutlen: float = 0.5  # how long a lone Esc waits to be sure it is not the start of an escape sequence
@@ -166,8 +170,9 @@ class InputBox:
             })  # fmt: skip
         return self._built_style
 
-    def _prompt(self, mark: str | None) -> list[tuple[str, str]]:
+    def _prompt(self, mark: Mark) -> list[tuple[str, str]]:
         t = self.theme
+        mark = mark() if callable(mark) else mark
         return [(pt_style(t, "dim"), (mark if mark is not None else t.prompt_mark()) + " ")]
 
     def _status(self) -> list[tuple[str, str]]:
@@ -199,7 +204,10 @@ class InputBox:
     def _menu(self, buffer: Buffer) -> list[tuple[str, str]]:
         items = self._sync(buffer)
         width = get_app().output.get_size().columns
-        return as_fragments(menu_rows(items, self._selected, width, self.theme))
+        return as_fragments(menu_rows(items, self._selected, width, self.theme, self._menu_rows()))
+
+    def _menu_rows(self) -> int:
+        return MENU_ROWS
 
     def _move(self, buffer: Buffer, step: int) -> None:
         items = self._sync(buffer)
@@ -243,6 +251,9 @@ class InputBox:
         else:
             buffer.start_completion(select_first=False)
 
+    def _open_sheet(self, app: Application) -> None:
+        asyncio.ensure_future(above_box(app, self.show_sheet))
+
     def _edit_externally(self, buffer: Buffer) -> None:
         """Ctrl+G: hand the text to the editor with the terminal given back to it, then put the result in the box."""
 
@@ -257,7 +268,7 @@ class InputBox:
         run_in_terminal(work)
 
     # ---- what a box is made of ----
-    def build(self, mark: str | None, title: str, plain: bool, finish: Finish) -> BoxParts:
+    def build(self, mark: Mark, title: str, plain: bool, finish: Finish) -> BoxParts:
         """The buffer, layout and keys of one box, without an application. The keys only say that the line is done (`finish`);
         what happens then is up to the application that shows the box."""
         buffer = self._buffer(plain, finish)
@@ -268,7 +279,7 @@ class InputBox:
     def _buffer(self, plain: bool, finish: Finish) -> Buffer:
         def accept(buff: Buffer) -> bool:
             finish(buff.text)
-            return True  # keep the text: validate_and_handle stores the line in the history
+            return self.keeps_text  # either way validate_and_handle stores the line in the history first
 
         return Buffer(
             history=InMemoryHistory() if plain else self.history,
@@ -279,7 +290,7 @@ class InputBox:
             accept_handler=accept,
         )
 
-    def _layout(self, buffer: Buffer, menu_open: Condition, mark: str | None, title: str, plain: bool) -> tuple[HSplit, Window]:
+    def _layout(self, buffer: Buffer, menu_open: Condition, mark: Mark, title: str, plain: bool) -> tuple[HSplit, Window]:
         """The whole box, and the window in it that has the focus."""
         search = SearchToolbar(ignore_case=True)  # Ctrl+R: replaces the status row while it is open
         control = BufferControl(
@@ -298,7 +309,7 @@ class InputBox:
                 return []
             return [(pt_style(self.theme, "dim"), self.theme.cont_mark() + " " if wrap_count == 0 else "  ")]
 
-        window = Window(control, wrap_lines=True, dont_extend_height=True, get_line_prefix=line_prefix)
+        window = Window(control, wrap_lines=True, dont_extend_height=True, get_line_prefix=line_prefix, height=self._text_height)
         reserve = 1 if plain else MENU_ROWS  # rows kept under the box so the menu can open without the terminal scrolling
         status = Window(FormattedTextControl(self._status), height=Dimension(min=reserve), dont_extend_height=True)
         menu = Window(FormattedTextControl(lambda: self._menu(buffer)), height=Dimension(min=reserve), dont_extend_height=True)
@@ -313,14 +324,26 @@ class InputBox:
             return [(pt_style(self.theme, "text"), "\n".join(textwrap.wrap(title, max(1, columns() - 1))))]
 
         question = Window(FormattedTextControl(wrapped_title), dont_extend_height=True)
-        root = HSplit([
-            ConditionalContainer(question, filter=Condition(lambda: not title_fits())),
-            round_frame(window, lambda: self.theme, lambda: title if title_fits() else ""),
+        root = self._arrange(
+            question=ConditionalContainer(question, filter=Condition(lambda: not title_fits())),
+            frame=round_frame(window, lambda: self.theme, lambda: title if title_fits() else ""),
+            menu=menu, menu_open=menu_open, status=status, search=search,
+        )  # fmt: skip
+        return root, window
+
+    def _text_height(self) -> Dimension | None:
+        """How high the text may grow (None: as high as it needs)."""
+        return None
+
+    def _arrange(self, *, question: AnyContainer, frame: AnyContainer, menu: Window, menu_open: Condition, status: Window, search: AnyContainer) -> HSplit:
+        """The parts from top to bottom. The menu takes the place of the status row, under the box."""
+        return HSplit([
+            question,
+            frame,
             ConditionalContainer(menu, filter=menu_open),
             ConditionalContainer(status, filter=~menu_open & ~is_searching),
             search,
         ])  # fmt: skip
-        return root, window
 
     def _keys(self, buffer: Buffer, menu_open: Condition, plain: bool, finish: Finish) -> KeyBindingsBase:
         kb = KeyBindings()
@@ -339,7 +362,7 @@ class InputBox:
 
         @kb.add("?", filter=Condition(lambda: not plain and not buffer.text) & ~menu_open & ~is_searching)
         def _(event) -> None:
-            asyncio.ensure_future(above_box(event.app, self.show_sheet))  # the line stays empty
+            self._open_sheet(event.app)  # the line stays empty
 
         @kb.add("up", filter=Condition(lambda: not plain and not buffer.text and self.queue_waits()) & ~menu_open & ~is_searching)
         def _(event) -> None:

@@ -150,15 +150,22 @@ def live_count() -> int:
         return len(_LIVE)
 
 
+def terminate_jobs() -> int:
+    """End everything that runs in a job, at once and without waiting (the first step of `kill_all_live`). Returns how many jobs."""
+    with _LIVE_LOCK:
+        jobs = [job for proc in _LIVE if (job := _JOBS.get(proc)) is not None]
+    for job in jobs:
+        job.terminate()  # it also reaches what `taskkill /T` cannot: a grandchild whose parent has exited
+    return len(jobs)
+
+
 def kill_all_live() -> int:
     """Kill the process tree of every child that is running now (claude, agy, a test run, the docker CLI, and anything they
     started). For leaving the shell at once; the workers that own them see a killed child and end. Returns how many were killed."""
     with _LIVE_LOCK:
-        procs = [(proc, _JOBS.get(proc)) for proc in _LIVE]
-    for _, job in procs:
-        if job is not None:
-            job.terminate()  # at once, and it also reaches what `taskkill /T` cannot: a grandchild whose parent has exited
-    for proc, _ in procs:
+        procs = list(_LIVE)
+    terminate_jobs()
+    for proc in procs:
         kill_tree(proc)
     return len(procs)
 

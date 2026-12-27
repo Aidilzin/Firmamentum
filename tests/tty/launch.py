@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tests/: docker_sim
 
-from orch import cli, sandbox  # noqa: E402
+from orch import cli, sandbox, versions  # noqa: E402
 from orch.shell import state as shell_state  # noqa: E402
 from orch.adapters.base import AgentResult, AgentStreamEvent, ErrorKind  # noqa: E402
 from orch.adapters.fake import FakeAdapter  # noqa: E402
@@ -123,8 +123,28 @@ def make_adapter(name):
     return FakeAdapter(text=os.environ.get("ORCH_TTY_REPLY", "PONG"), agent_name=name)
 
 
+if os.environ.get("ORCH_TTY_FULL"):  # full-screen mode
+    import functools
+
+    import orch.shell
+
+    orch.shell.run_shell = functools.partial(orch.shell.run_shell, full=True)
+if os.environ.get("ORCH_TTY_BREAK_LOOP"):  # the loop fails (`raise`) or stands still (`stick`) on `/version`
+    from orch.shell import dispatch
+
+    def broken(*args):
+        if os.environ["ORCH_TTY_BREAK_LOOP"] == "raise":
+            raise RuntimeError("the loop failed")
+        from orch.shell.controller import RunController
+
+        RunController.pump = lambda self: time.sleep(120)
+        return True
+
+    dispatch.COMMAND_HANDLERS["version"] = broken
+
 cli.get_adapter = make_adapter
 shell_state.default_get_adapter = make_adapter  # the shell's own factory
+versions.cli_version = lambda name: "0.0-test"
 sandbox.docker_probe = lambda image: sandbox.ProbeResult(True, True, "sha256:fake", "0.0-test")
 _sim = DockerSim()
 sandbox.docker_run = _sim.docker_run

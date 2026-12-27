@@ -38,6 +38,7 @@ class _Running:
 
 
 _RUNNING: set[_Running] = set()
+LEFT_LOCKS: list[str] = []  # what to say about a lock file a killed git left, for whoever has no time to read the exception
 _LOCK = threading.RLock()  # a signal handler may call `hurry` while this thread holds it
 
 
@@ -117,6 +118,8 @@ def _ended(proc: subprocess.Popen, job: winjob.Job, cwd: Path, args: tuple[str, 
         pass
     text = f"git {_verb(args)} {how}"
     lock = _left_lock(cwd, started)
+    if lock:
+        LEFT_LOCKS.append(f"{text}. It left {lock}: delete that file when no other git is working there")
     return text + (f". It left {lock}: delete that file when no other git is working there" if lock else "")
 
 

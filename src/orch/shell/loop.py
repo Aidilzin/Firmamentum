@@ -77,11 +77,30 @@ def reap_orphans(session: Session) -> list[str]:
         return []
 
 
+def _begin(shell: ShellSession, console: ShellConsole, resume: resume_mod.Resume | None, show_home: bool, reap: Callable[[], list[str]] | None) -> None:
+    """What the shell shows before the first line is read."""
+    if show_home:
+        cfg = shell.session.config_or_none
+        if cfg is None or cfg.ui.clear_on_start:
+            console.clear()  # the visible screen only, so the card starts at the top and the scrollback stays
+        _show_welcome(shell, console)
+        warning = shell.background_warning()
+        if warning:
+            console.line(warning, "warning")
+    shell.start_transcript()
+    if resume is not None:
+        _show_resumed(shell, console, resume)
+    for line in (reap() if reap else []):
+        console.line(line, "dim")
+
+
 def run_shell(session: Session, *, input=None, output=None, write: Callable[[str], None] | None = None, show_home: bool = True,
               echo_write: Callable[[str], None] | None = None, clear: Callable[[], None] | None = None,
               detect: Callable[[], str | None] | None = None, continue_session: bool = False,
               title_write: Callable[[str], None] | None = None, get_adapter: Callable[[str], object] | None = None, bell: Callable[[], None] | None = None,
-              reap: Callable[[], list[str]] | None = None) -> int:  # fmt: skip
+              reap: Callable[[], list[str]] | None = None, full: bool = False) -> int:  # fmt: skip
+    """The shell until you leave; returns the exit code. `full` gives it a screen of its own (fullscreen.py); when that cannot start,
+    the shell opens inline and says why."""
     shell = ShellSession(session)
     if reap is None and input is None and output is None:
         reap = lambda: reap_orphans(session)  # noqa: E731 - the real terminal; tests inject theirs and never reach Docker
@@ -91,22 +110,21 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
         detect = termbg.detect_background  # the real terminal: ask it (tests inject `input` and never ask)
     if detect is not None:
         session.set_background(detect())  # before the card and the box, so the theme is final from the first line
-    console = ShellConsole(lambda: session.theme, write=write, echo_write=echo_write, clear=clear, transcript=lambda: shell.transcript, title=title_write, bell=bell)
     resume = resume_mod.choose(shell) if continue_session else None  # may move the shell to another repo and run
+    why_not = ""
+    if full:
+        from .fullscreen import NoFullScreen, run_full
+
+        try:
+            return run_full(shell, lambda console: _begin(shell, console, resume, show_home, reap), CappedFileHistory(shell.history_path),
+                            input=input, output=output)  # fmt: skip
+        except NoFullScreen as e:
+            why_not = f"Full-screen mode could not start ({e}); this is inline mode."
+    console = ShellConsole(lambda: session.theme, write=write, echo_write=echo_write, clear=clear, transcript=lambda: shell.transcript, title=title_write, bell=bell)
     # the app session carries the injected input and output to the input box and to patch_stdout alike
     with create_app_session(input=input, output=output), patch_stdout(raw=True):
-        if show_home:
-            cfg = session.config_or_none
-            if cfg is None or cfg.ui.clear_on_start:
-                console.clear()  # the visible screen only, so the card starts at the top and the scrollback stays
-            _show_welcome(shell, console)
-            warning = shell.background_warning()
-            if warning:
-                console.line(warning, "warning")
-        shell.start_transcript()
-        if resume is not None:
-            _show_resumed(shell, console, resume)
-        for line in (reap() if reap else []):
-            console.line(line, "dim")
+        _begin(shell, console, resume, show_home, reap)
+        if why_not:
+            console.line(why_not, "dim")
         box = InputBox(shell, CappedFileHistory(shell.history_path), OrchCompleter(shell))
         return ShellLoop(shell, console, box).run()

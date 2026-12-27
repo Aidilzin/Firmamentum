@@ -117,6 +117,14 @@ def _hint(theme: Theme) -> Fragments:
     return [(pt_style(theme, "dim"), f"/ commands{dim}{up} history{dim}Ctrl-D exit")]
 
 
+def loop_row(theme: Theme, width: int, text: str, seconds: float, tail: str = "", warn: bool = False) -> Fragments:
+    """The status row when the shell's loop does not answer: `running /doctor · 0:12`, or a warning that nothing works."""
+    dim = pt_style(theme, "dim")
+    clock = f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
+    head = (pt_style(theme, "warning", True), f"{theme.sym('warn')} {text}") if warn else (pt_style(theme, "text"), text)
+    return clip_row([("", "  "), head, (dim, "".join(f" {theme.sym('star_pending')} {part}" for part in (clock, tail) if part))], width)
+
+
 def status_row(data: ToolbarData, activity: Activity | None, theme: Theme, width: int, now: float, reduced_motion: bool = False) -> Fragments:
     """The one line under the input box: the activity slot (or a hint when idle) on the left, the numbers on the right.
     A pure function of its arguments; the spinner frame comes from `now`. Under pressure the right side loses cooldowns,

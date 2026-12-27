@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import io
 import shutil
+import sys
+import threading
 from asyncio import ensure_future
 from contextlib import contextmanager, nullcontext
 from functools import lru_cache
@@ -322,3 +324,31 @@ class ShellConsole:
 
     def error(self, message: str) -> None:
         self.line(f"Error: {message}", "error")
+
+
+class _Collector(io.TextIOBase):
+    """A stdout that hands over whole lines."""
+
+    def __init__(self, on_lines: Callable[[str], None]) -> None:
+        self._on_lines, self._rest, self._lock = on_lines, "", threading.Lock()
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, text: str) -> int:
+        with self._lock:
+            *lines, self._rest = (self._rest + text).split("\n")
+        if lines:
+            self._on_lines("\n".join(lines))
+        return len(text)
+
+
+@contextmanager
+def own_stdout(on_lines: Callable[[str], None]) -> Iterator[None]:
+    """What anything prints meanwhile goes to `on_lines`, not over the full-screen app."""
+    before = sys.stdout, sys.stderr
+    sys.stdout = sys.stderr = _Collector(on_lines)  # type: ignore[assignment]
+    try:
+        yield
+    finally:
+        sys.stdout, sys.stderr = before
