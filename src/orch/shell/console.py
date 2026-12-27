@@ -13,7 +13,7 @@ import io
 import shutil
 from asyncio import ensure_future
 from contextlib import contextmanager, nullcontext
-from typing import Any, Callable, ContextManager, Iterable, Iterator
+from typing import Any, Callable, Iterable, Iterator
 
 from prompt_toolkit.application import Application, in_terminal
 from prompt_toolkit.application.current import get_app_or_none, get_app_session
@@ -162,6 +162,7 @@ class ShellConsole:
         self._bell = bell or (nothing if write else self.screen.bell)
         self.bells = 0  # how many times the terminal was asked to ring
         self.log = BlockLog()  # everything shown, as blocks (see blocks.py)
+        self._private = 0  # how many `private()` blocks are open
         self.defer = False  # True: text is rendered and recorded now but written at `flush()` (the run controller sets it)
         self._pending: list[tuple[Callable[[str], None], str]] = []
 
@@ -201,17 +202,23 @@ class ShellConsole:
 
     def print(self, *body, role: str | None = None) -> None:
         """Show text (`str`, `Words`) or a `Drawn`; anything with a colour or a glyph in it must be a `Drawn`, or it cannot be restyled."""
-        self.log.add("out", body, role=role)
+        self.log.add("out", body, recorded=not self._private, role=role)
         text = self.render(*body)
         self._show(self._write, text)
         t = self._get_transcript()
         if t is not None:
             t.add("out", text)
 
-    def private(self, placeholder: str) -> ContextManager:
+    @contextmanager
+    def private(self, placeholder: str) -> Iterator[None]:
         """Text printed inside is shown but not recorded in the transcript; `placeholder` is recorded instead (a diff, a plan)."""
         t = self._get_transcript()
-        return t.private(placeholder) if t is not None else nullcontext()
+        self._private += 1
+        try:
+            with t.private(placeholder) if t is not None else nullcontext():
+                yield
+        finally:
+            self._private -= 1
 
     def repaint(self, rows: int) -> None:
         """After a resize: clear the visible screen and print again, at the current width and theme, the newest blocks that fit

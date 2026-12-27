@@ -34,6 +34,27 @@ def test_agent_text_and_replays_are_not_recorded_and_the_demon_keeps_its_role():
     assert o.recorded is True
 
 
+def test_private_text_is_shown_but_its_block_is_not_recorded():
+    c, out = make()
+    with c.private("(diff not stored)"):
+        c.line("+ secret")
+        with c.private("inner"):
+            c.print("more")
+    c.line("after")
+    assert [b.recorded for b in c.log.blocks] == [False, False, True] and "".join(out) == "+ secret\nmore\nafter\n"
+
+
+def test_an_error_inside_private_does_not_leave_it_on():
+    c, _ = make()
+    try:
+        with c.private("x"):
+            raise ValueError
+    except ValueError:
+        pass
+    c.line("after")
+    assert c.log.blocks[-1].recorded
+
+
 def test_a_block_keeps_what_it_was_made_of_not_the_ansi():
     c, out = make()
     c.line("one\ntwo")

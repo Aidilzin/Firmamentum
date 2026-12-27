@@ -18,7 +18,7 @@ class Block:
     seq: int  # order in this shell, starting at 1
     kind: str  # one of KINDS
     body: tuple[Any, ...]  # what is drawn (draw.py): Words, Drawn or str (untrusted text), rendered with the theme and width of the moment
-    recorded: bool  # False: the transcript file never sees it (agent text, a replay)
+    recorded: bool  # False: the transcript file never sees it (agent text, a replay, a plan or a diff)
     role: str | None = None  # a demon role, for the colour of its section
     run_id: str | None = None
     call_id: int | None = None  # an `activity` block: which agent call it belongs to
