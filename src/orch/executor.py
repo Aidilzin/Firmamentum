@@ -41,6 +41,7 @@ from .events import (
     AgentActivity, AgentCalled, AgentFinished, CallActivity, Meta, PhaseChanged, RunCrashed, RunEvent, RunFinished,
     RunStarted, StepFinished, StepStarted, Stopped, freeze,
 )
+from .gitproc import GitStopped
 from .plan import Plan, Step
 from .planner import extract_json
 from .router import call_role
@@ -359,7 +360,9 @@ def _exclusive(fn):
         try:
             try:
                 outcome = fn(self, *args, **kwargs)
-            except KeyboardInterrupt:  # Ctrl-C (second press) or a raw interrupt: leave a consistent, resumable step
+            except KeyboardInterrupt as e:  # Ctrl-C (second press) or a raw interrupt: leave a consistent, resumable step
+                if isinstance(e, GitStopped):
+                    self.log(str(e))
                 outcome = self._interrupted()
                 if outcome is None:
                     raise

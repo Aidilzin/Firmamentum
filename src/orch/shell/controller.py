@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .. import events as ev
+from .. import gitproc
 from ..events import CallActivity, EventBuffer
 from ..live import Activity, Progress, activity_of, follow
 from .runlines import Line, event_lines
@@ -210,7 +211,9 @@ class RunController:
         self.shell.invalidate()  # the row's run status and tokens are from before the job ended
         self.presses = 0
         value, error = result if result is not None else (None, None)
-        if error is not None:
+        if isinstance(error, gitproc.GitStopped):
+            self.console.line(f"{job.label} stopped by you: {error}", "warning")
+        elif error is not None:
             self.last_error = error
             self.console.error(f"{job.label} stopped on an internal error: {error!r}")
         elif job.done is not None:
@@ -241,6 +244,7 @@ class RunController:
         self.stopped_by_you = True
         self._refresh_activity()
         self._ctx.cancel.set()
+        gitproc.hurry()
         if self._ctx.executor is not None:
             self._ctx.executor.cancel()
         return True

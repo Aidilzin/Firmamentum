@@ -76,6 +76,8 @@ if IS_WINDOWS:
     _declare("Thread32Next", wintypes.BOOL, wintypes.HANDLE, ctypes.POINTER(_ThreadEntry))
     _declare("OpenThread", wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
     _declare("ResumeThread", wintypes.DWORD, wintypes.HANDLE)
+    _ntdll = ctypes.WinDLL("ntdll")
+    _ntdll.NtResumeProcess.restype, _ntdll.NtResumeProcess.argtypes = ctypes.c_long, [wintypes.HANDLE]
 
     def _failed(what: str, error: int | None = None) -> ContainmentError:
         return ContainmentError(f"{what} failed (Windows error {ctypes.get_last_error() if error is None else error})")
@@ -126,6 +128,14 @@ if IS_WINDOWS:
             raise ContainmentError("no suspended thread was found in the child")
 
 
+    def _resume_quick(process: int) -> None:
+        """Resume a child by its process handle. Looking for its thread means a snapshot of every thread on the machine, which
+        costs as much as a whole git call."""
+        status = _ntdll.NtResumeProcess(process)
+        if status < 0:
+            raise ContainmentError(f"NtResumeProcess failed (status {status & 0xFFFFFFFF:#x})")
+
+
 class Job:
     """What holds one child's tree. `terminate` and `close` may be called from any thread and more than once."""
 
@@ -172,10 +182,10 @@ def _discard(proc: subprocess.Popen) -> None:
 
 
 def spawn(
-    argv: list[str], *, on_contained: Callable[[subprocess.Popen, Job], None] | None = None, **popen_kwargs
+    argv: list[str], *, on_contained: Callable[[subprocess.Popen, Job], None] | None = None, quick: bool = False, **popen_kwargs
 ) -> tuple[subprocess.Popen, Job]:
     """`Popen(argv)` inside a job of its own and, on Windows, a hidden console of its own. `on_contained` is called
-    once the child is held and before it runs.
+    once the child is held and before it runs. `quick` is for git, which runs dozens of times in a run.
 
     Raises what `Popen` raises when the program cannot be started, and ContainmentError when it cannot be contained; in both
     cases, and on any interrupt, nothing is left running."""
@@ -193,7 +203,7 @@ def spawn(
         if on_contained is not None:
             on_contained(proc, job)
         try:
-            _resume(proc.pid)
+            _resume_quick(int(proc._handle)) if quick else _resume(proc.pid)
         except ContainmentError:
             if not job.terminated:
                 raise

@@ -17,6 +17,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from .adapters import winjob
+from .gitproc import COMMIT_LIMIT_S, GitTimeout, run_git
+
 
 class WorkspaceError(RuntimeError):
     pass
@@ -57,10 +60,24 @@ def branch_name(run_id: str) -> str:
     return f"orch/{run_id}"
 
 
-def git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    p = subprocess.run(
-        ["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
-    )
+def _run_git(cwd: Path, args: tuple[str, ...], limit_s: float | None = None) -> tuple[int, bytes, bytes]:
+    try:
+        return run_git(cwd, *args, limit_s=limit_s)
+    except winjob.ContainmentError as e:
+        raise WorkspaceError(f"could not contain git, so it was not run: {e}") from e
+    except GitTimeout as e:
+        raise WorkspaceError(f"{e}. The usual cause is commit signing that waits for a passphrase or a key: unlock it first, or turn "
+                             "signing off for this repo with `git config commit.gpgsign false`") from e  # fmt: skip
+
+
+def _text(data: bytes) -> str:
+    return data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")  # as subprocess's text mode does
+
+
+def git(cwd: Path, *args: str, check: bool = True, limit_s: float | None = None) -> subprocess.CompletedProcess[str]:
+    """Run git hidden and without prompts (gitproc.py)."""
+    code, out, err = _run_git(cwd, args, limit_s)
+    p = subprocess.CompletedProcess(["git", *args], code, _text(out), _text(err))
     if check and p.returncode != 0:
         raise WorkspaceError(f"git {' '.join(args)} failed ({p.returncode}): {(p.stderr or p.stdout).strip()}")
     return p
@@ -198,7 +215,7 @@ def commit_step(
         git(wt, "add", "-A", "--", *paths)
     if on_staged is not None:
         on_staged(git(wt, "write-tree").stdout.strip())
-    git(wt, *_no_hooks_args(), *_identity_args(wt), "commit", "--allow-empty", "-m", f"orch({step_id}): {title}")
+    git(wt, *_no_hooks_args(), *_identity_args(wt), "commit", "--allow-empty", "-m", f"orch({step_id}): {title}", limit_s=COMMIT_LIMIT_S)
     return git(wt, "rev-parse", "HEAD").stdout.strip()
 
 
@@ -213,12 +230,12 @@ def export_tree(repo: Path, rev: str, dest: Path) -> None:
     dest = Path(dest)
     if dest.exists() and any(dest.iterdir()):
         raise WorkspaceError(f"export folder is not empty: {dest}")
-    p = subprocess.run(["git", "archive", "--format=tar", rev], cwd=repo, capture_output=True, check=False)
-    if p.returncode != 0:
-        raise WorkspaceError(f"git archive {rev} failed ({p.returncode}): {p.stderr.decode('utf-8', 'replace').strip()}")
+    code, archive, err = _run_git(repo, ("archive", "--format=tar", rev))
+    if code != 0:
+        raise WorkspaceError(f"git archive {rev} failed ({code}): {err.decode('utf-8', 'replace').strip()}")
     dest.mkdir(parents=True, exist_ok=True)
     try:
-        with tarfile.open(fileobj=io.BytesIO(p.stdout), mode="r:") as tar:
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tar:
             tar.extractall(dest, filter="data")
     except (tarfile.TarError, OSError) as e:
         raise WorkspaceError(f"cannot unpack {rev} into {dest}: {e}") from e
@@ -390,7 +407,8 @@ def fast_forward(repo: Path, sha: str) -> None:
 def git_version() -> tuple[int, int] | None:
     """(major, minor) of the git on PATH, or None when it cannot be read."""
     try:
-        out = subprocess.run(["git", "--version"], capture_output=True, text=True, check=False).stdout
+        out = subprocess.run(["git", "--version"], capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout  # fmt: skip
     except OSError:
         return None
     m = re.search(r"(\d+)\.(\d+)", out)

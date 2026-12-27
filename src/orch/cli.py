@@ -24,7 +24,7 @@ from .adapters import AgentAdapter, AgentRequest, AntigravityAdapter, ClaudeCode
 from . import budget
 from .budget import run_agent, summary, summary_by_model
 from .config import ConfigError
-from . import services, versions
+from . import gitproc, services, versions
 from .session import Session
 from .theme import demon_label, demon_name, resolve_theme
 from .ui import make_view, render_doctor, render_plain, render_rich
@@ -339,6 +339,7 @@ def _install_sigint(ex):
     def handler(signum, frame) -> None:
         nonlocal presses
         presses += 1
+        gitproc.hurry()  # git has a console of its own: the key does not reach it
         if presses == 1:
             sys.stderr.write("\nstopping the run (Ctrl-C again: stop now)\n")
             ex.cancel()
@@ -543,7 +544,9 @@ def merge(
     try:
         r = _or_exit(services.merge, target, run_dir, allow_main=allow_main, cfg=cfg, cancel=stop.event,
                      log=lambda m: typer.echo(m, err=True))  # fmt: skip
-    except KeyboardInterrupt:
+    except KeyboardInterrupt as e:
+        if isinstance(e, gitproc.GitStopped):
+            typer.echo(str(e), err=True)
         typer.echo("Stopped by you. Nothing was merged; the container and the temporary worktree were removed.", err=True)
         raise typer.Exit(130)
     finally:

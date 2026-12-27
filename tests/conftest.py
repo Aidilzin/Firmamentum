@@ -86,6 +86,11 @@ TIMING_TESTS = {
         "test_a_chatty_orphan_still_gives_an_ok_result", "test_a_time_limit_says_when_a_complete_result_had_arrived",
     },
     "test_shell_complete.py": {"test_the_right_arrow_accepts_the_grey_suggestion_from_history"},
+    "test_gitproc.py": {
+        "test_hurry_gives_git_its_grace_then_ends_it_and_its_child", "test_a_git_that_finishes_within_the_grace_is_left_alone",
+        "test_a_signing_program_that_hangs_ends_at_the_limit_and_the_message_names_signing",
+        "test_a_ctrl_c_on_the_thread_that_runs_git_ends_it_too",
+    },
     "test_runlock.py": {
         "test_lock_held_by_another_process_dies_with_it", "test_beat_rewrites_the_heartbeat_without_losing_the_lock",
         "test_write_meta_survives_a_reader_that_holds_the_file_open",

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from .. import sandbox
 from ..adapters import process
+from ..gitproc import GitStopped
 from .cheatsheet import cheat_sheet
 from .controller import RunController
 from .dispatch import dispatch, during_run, refusal
@@ -138,10 +139,12 @@ class ShellLoop:
         try:
             if not dispatch(self.shell, parsed, console, self.confirm) and self.confirm_leave():
                 return False
-        except KeyboardInterrupt:
+        except KeyboardInterrupt as e:
             if controller.active and controller.press() >= 3:  # a command was running when Ctrl-C came
                 self.leave_now()
                 return False
+            if isinstance(e, GitStopped):
+                console.line(str(e), "warning")
             console.line("interrupted", "warning")
         return True
 
