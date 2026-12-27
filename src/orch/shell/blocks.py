@@ -42,6 +42,10 @@ class BlockLog:
             del self._blocks[: len(self._blocks) - self.limit]
         return block
 
+    def clear(self) -> None:
+        """Forget what was shown (/clear), so a repaint cannot bring it back. The numbering goes on."""
+        self._blocks.clear()
+
     @property
     def blocks(self) -> list[Block]:
         return list(self._blocks)

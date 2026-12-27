@@ -306,7 +306,8 @@ class ShellConsole:
         self._title_write("")
 
     def clear(self) -> None:
-        """Clear the screen only: not the history, not the run."""
+        """Clear the screen, also for later repaints: not the history, not the run, not the saved transcript."""
+        self.log.clear()
         self._clear()
 
     def error(self, message: str) -> None:

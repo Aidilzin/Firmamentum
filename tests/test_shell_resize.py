@@ -250,3 +250,21 @@ def test_reset_on_shell_exit_clears_pending_resize_without_repainting(tmp_path, 
 
     assert clears == []  # exiting the shell never clears/repaints the screen
     assert not created[0].resize.dirty
+
+
+def test_cleared_text_stays_away_after_a_resize_and_the_transcript_keeps_it(tmp_path):
+    from orch.shell import transcript as tr
+    from shell_helpers import rig
+
+    r = rig(tmp_path)
+    r.shell.start_transcript()
+    r.console._get_transcript = lambda: r.shell.transcript
+    r.console.line("before the clear")
+    path = r.shell.transcript.path
+    saved = path.read_bytes()
+    r.run("/clear")
+    assert path.read_bytes() == saved  # /clear writes nothing to the transcript and takes nothing out
+    r.console.line("after the clear")
+    r.console.repaint(rows=20)  # what a resize does
+    assert r.said.count("after the clear") == 2 and "before the clear" not in r.said
+    assert [text for _, text in tr.load(path).lines] == ["before the clear", "after the clear"]
