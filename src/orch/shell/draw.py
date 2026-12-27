@@ -32,6 +32,13 @@ class Drawn:
     chars: int = 0  # about how much text it keeps alive
 
 
+def chars(item: Any) -> int:
+    """About how much text an item of a body keeps alive."""
+    if isinstance(item, Words):
+        return len(item.text) if isinstance(item.text, str) else 0
+    return len(item) if isinstance(item, str) else getattr(item, "chars", 0)
+
+
 def renderables(body: Iterable[Any], theme: Theme, width: int) -> Iterator[Any]:
     """The rich renderables of a block's body. A plain `str` is untrusted text."""
     for item in body:

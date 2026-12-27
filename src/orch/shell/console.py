@@ -13,6 +13,7 @@ import io
 import shutil
 from asyncio import ensure_future
 from contextlib import contextmanager, nullcontext
+from functools import lru_cache
 from typing import Any, Callable, Iterable, Iterator
 
 from prompt_toolkit.application import Application, in_terminal
@@ -24,6 +25,7 @@ from prompt_toolkit.shortcuts import clear as clear_terminal
 from prompt_toolkit.styles import default_ui_style
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.segment import Segment
+from rich.style import Style
 
 from ..theme import Theme, safe  # noqa: F401  (`safe` re-exported)
 from .blocks import BlockLog
@@ -56,6 +58,25 @@ def to_ansi(body: Iterable[Any], theme: Theme, width: int) -> str:
     for item in renderables(body, theme, width):  # one by one: rich would join several Text objects on one line
         console.print(Clean(item))
     return buf.getvalue()
+
+
+@lru_cache(maxsize=512)
+def _pt_style(style: Style | None) -> str:
+    """A rich style as a prompt_toolkit style string. (Going through ANSI text and back is six times slower.)"""
+    if style is None:
+        return ""
+    colour = [f"fg:{style.color.triplet.hex}"] if style.color is not None and style.color.triplet else []
+    return " ".join(colour + [name for name in ("bold", "italic", "underline", "dim") if getattr(style, name)])
+
+
+def to_rows(body: Iterable[Any], theme: Theme, width: int) -> list[list[tuple[str, str]]]:
+    """The same picture as `to_ansi`, as screen rows of prompt_toolkit fragments."""
+    console = rich_console(theme, width)
+    return [
+        [(_pt_style(seg.style) if theme.color else "", seg.text) for seg in line if seg.text and not seg.control]
+        for item in renderables(body, theme, width)
+        for line in console.render_lines(Clean(item), console.options, pad=False)
+    ]
 
 
 CLEAR_AND_HOME = "\x1b[2J\x1b[H"  # erase the visible screen, then the cursor to the top-left cell; never ESC[3J (scrollback)

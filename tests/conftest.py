@@ -66,6 +66,10 @@ TIMING_TESTS = {
         "test_stdin_survives_the_poll_loop", "test_timeout_still_wins_when_the_token_is_never_set",
         "test_cancel_from_another_thread_while_the_agent_blocks", "test_stop_now_from_another_thread_only_cancels",
     },
+    "test_shell_pane.py": {
+        "test_a_screen_is_drawn_in_a_few_milliseconds_at_the_limits",
+        "test_memory_stays_under_the_limit_after_scrolling_through_everything",
+    },
     "test_events.py": {
         "test_cancel_during_a_blocked_call_from_another_thread", "test_a_slow_consumer_thread_does_not_slow_the_executor",
         "test_rendering_while_events_arrive_does_not_race",
