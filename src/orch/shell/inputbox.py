@@ -12,7 +12,8 @@ from __future__ import annotations
 import asyncio
 import textwrap
 import time
-from typing import Callable
+from dataclasses import dataclass
+from typing import Callable, Protocol
 
 from prompt_toolkit.application import Application
 from prompt_toolkit.application import run_in_terminal
@@ -22,7 +23,7 @@ from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.completion import Completer, Completion
 from prompt_toolkit.filters import Condition, is_searching
 from prompt_toolkit.history import History, InMemoryHistory
-from prompt_toolkit.key_binding import KeyBindings, merge_key_bindings
+from prompt_toolkit.key_binding import KeyBindings, KeyBindingsBase, merge_key_bindings
 from prompt_toolkit.key_binding.bindings.auto_suggest import load_auto_suggest_bindings
 from prompt_toolkit.layout import ConditionalContainer, Dimension, HSplit, Layout, Window
 from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl
@@ -91,6 +92,22 @@ class ResizeWatch:
 
 class LeaveNow(Exception):
     """The third Ctrl-C during a run: leave the shell at once (the loop kills the children and returns 130)."""
+
+
+class Finish(Protocol):
+    """What the keys call when the line is done: with the text, or with the exception `read` raises."""
+
+    def __call__(self, result: str = "", error: type[BaseException] | None = None) -> None: ...
+
+
+@dataclass(frozen=True)
+class BoxParts:
+    """What an application needs to show one box."""
+
+    buffer: Buffer
+    root: HSplit
+    focus: Window
+    keys: KeyBindingsBase
 
 
 class InputBox:
@@ -237,25 +254,31 @@ class InputBox:
 
         run_in_terminal(work)
 
-    # ---- the one entry point ----
-    def read(self, mark: str | None = None, *, title: str = "", plain: bool = False) -> str:
-        """One line from the box. `mark` replaces the `›` (the continuation line uses `…`). `plain` is for a question: no
-        completion, no suggestions, nothing stored in the command history; `title` is then shown in the top edge, or wrapped above the
-        box when the window is too narrow for it."""
-        apps: list[Application] = []
+    # ---- what a box is made of ----
+    def build(self, mark: str | None, title: str, plain: bool, finish: Finish) -> BoxParts:
+        """The buffer, layout and keys of one box, without an application. The keys only say that the line is done (`finish`);
+        what happens then is up to the application that shows the box."""
+        buffer = self._buffer(plain, finish)
+        menu_open = Condition(lambda: not is_searching() and bool(self._sync(buffer)))
+        root, focus = self._layout(buffer, menu_open, mark, title, plain)
+        return BoxParts(buffer, root, focus, self._keys(buffer, menu_open, plain, finish))
 
+    def _buffer(self, plain: bool, finish: Finish) -> Buffer:
         def accept(buff: Buffer) -> bool:
-            apps[0].exit(result=buff.text)
+            finish(buff.text)
             return True  # keep the text: validate_and_handle stores the line in the history
 
-        buffer = Buffer(
+        return Buffer(
             history=InMemoryHistory() if plain else self.history,
             completer=None if plain else self.completer,
             complete_while_typing=not plain,
             auto_suggest=None if plain else AutoSuggestFromHistory(),
-            multiline=not plain,  # Enter submits (below); Ctrl+J adds a line
+            multiline=not plain,  # Enter submits (`_keys`); Ctrl+J adds a line
             accept_handler=accept,
         )
+
+    def _layout(self, buffer: Buffer, menu_open: Condition, mark: str | None, title: str, plain: bool) -> tuple[HSplit, Window]:
+        """The whole box, and the window in it that has the focus."""
         search = SearchToolbar(ignore_case=True)  # Ctrl+R: replaces the status row while it is open
         control = BufferControl(
             buffer,
@@ -267,6 +290,7 @@ class InputBox:
                 _Placeholder(lambda: "" if plain else PLACEHOLDER, lambda: pt_style(self.theme, "dim")),
             ],
         )
+
         def line_prefix(lineno: int, wrap_count: int):
             if lineno == 0:
                 return []
@@ -274,7 +298,6 @@ class InputBox:
 
         window = Window(control, wrap_lines=True, dont_extend_height=True, get_line_prefix=line_prefix)
         reserve = 1 if plain else MENU_ROWS  # rows kept under the box so the menu can open without the terminal scrolling
-        menu_open = Condition(lambda: not is_searching() and bool(self._sync(buffer)))
         status = Window(FormattedTextControl(self._status), height=Dimension(min=reserve), dont_extend_height=True)
         menu = Window(FormattedTextControl(lambda: self._menu(buffer)), height=Dimension(min=reserve), dont_extend_height=True)
 
@@ -295,7 +318,9 @@ class InputBox:
             ConditionalContainer(status, filter=~menu_open & ~is_searching),
             search,
         ])  # fmt: skip
+        return root, window
 
+    def _keys(self, buffer: Buffer, menu_open: Condition, plain: bool, finish: Finish) -> KeyBindingsBase:
         kb = KeyBindings()
 
         @kb.add("enter", filter=~is_searching)  # in a search Enter accepts it: the match stays in the box, a second Enter submits
@@ -344,20 +369,35 @@ class InputBox:
         @kb.add("c-c")
         def _(event) -> None:
             if plain or buffer.text or not self.job_active():
-                event.app.exit(exception=KeyboardInterrupt, style="class:aborting")  # idle, or text to clear: as always
+                finish(error=KeyboardInterrupt)  # idle, or text to clear: as always
                 return
             if self.on_interrupt() >= 3:
-                event.app.exit(exception=LeaveNow, style="class:aborting")
+                finish(error=LeaveNow)
             else:
                 event.app.invalidate()
 
         @kb.add("c-d", filter=Condition(lambda: not buffer.text))
         def _(event) -> None:
-            event.app.exit(exception=EOFError, style="class:exiting")
+            finish(error=EOFError)
 
+        return merge_key_bindings([load_auto_suggest_bindings(), kb])  # Right accepts the grey suggestion
+
+    # ---- the one entry point ----
+    def read(self, mark: str | None = None, *, title: str = "", plain: bool = False) -> str:
+        """One line from the box. `mark` replaces the `›` (the continuation line uses `…`). `plain` is for a question: no
+        completion, no suggestions, nothing stored in the command history; `title` is then shown in the top edge, or wrapped above the
+        box when the window is too narrow for it."""
+
+        def finish(result: str = "", error: type[BaseException] | None = None) -> None:
+            if error is None:
+                app.exit(result=result)
+            else:
+                app.exit(exception=error, style="class:exiting" if error is EOFError else "class:aborting")
+
+        parts = self.build(mark, title, plain, finish)
         app: Application = Application(
-            layout=Layout(root, focused_element=window),
-            key_bindings=merge_key_bindings([load_auto_suggest_bindings(), kb]),  # Right accepts the grey suggestion
+            layout=Layout(parts.root, focused_element=parts.focus),
+            key_bindings=parts.keys,
             style=DynamicStyle(self._style),
             full_screen=False,
             erase_when_done=True,
@@ -370,11 +410,10 @@ class InputBox:
             redraw_after_resize()
 
         app._on_resize = on_resize  # type: ignore[method-assign] # the signal handler (Unix) and the size poll (Windows) both call it
-        apps.append(app)
         self.app = app
         try:
             def start_tasks() -> None:
-                app.create_background_task(self._tick(app, buffer, plain))
+                app.create_background_task(self._tick(app, parts.buffer, plain))
                 app.create_background_task(self._animate(app))
 
             result = app.run(pre_run=start_tasks)
