@@ -41,7 +41,6 @@ from .state import ShellSession
 from .toolbar import pt_style, status_row
 
 PLACEHOLDER = "type / for commands"
-REPAINT_RESERVE = 6  # rows left free for the box (three rows), its status row and the menu's first rows when the screen is repainted
 
 
 class _Placeholder(Processor):
@@ -384,7 +383,7 @@ class InputBox:
                 self.resize.reset()
             raise
         if not plain and self.resize.reset() and self.console is not None:
-            self.console.repaint(max(1, app.output.get_size().rows - REPAINT_RESERVE))
+            self.console.repaint(self.console.screen.room())
         return result
 
     TICK_S = 0.1  # how often a running job is pumped while the box is open
@@ -405,8 +404,7 @@ class InputBox:
             await asyncio.sleep(self.TICK_S)
             if self.console is None:
                 continue
-            size = app.output.get_size()
-            repaint = self.resize.poll(size.columns, self.clock(), ready=not plain)  # never during a question: it waits for the next box
+            repaint = self.resize.poll(app.output.get_size().columns, self.clock(), ready=not plain)  # never during a question: it waits for the next box
             job_ended_repaint = False
             if self.pump is not None:
                 self.console.defer = True
@@ -417,7 +415,7 @@ class InputBox:
                 app.ttimeoutlen = 0.05 if self.job_active() else self.ttimeoutlen
             if repaint or job_ended_repaint:
                 # the screen is cleared and the newest blocks printed fresh, the box drawn under them
-                await above_box(app, lambda: self.console.repaint(max(1, size.rows - REPAINT_RESERVE)))
+                await above_box(app, lambda: self.console.repaint(self.console.screen.room()))
                 app.invalidate()
             elif self.console.pending:
                 await above_box(app, self.console.flush)

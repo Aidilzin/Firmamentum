@@ -6,7 +6,6 @@ import time
 from typing import Callable
 
 from prompt_toolkit.application import create_app_session
-from prompt_toolkit.application.current import get_app_session
 from prompt_toolkit.history import FileHistory
 from prompt_toolkit.patch_stdout import patch_stdout
 
@@ -16,7 +15,7 @@ from .complete import OrchCompleter
 from .cheatsheet import cheat_sheet
 from .console import ShellConsole
 from .dispatch import dispatch, during_run, refusal
-from .inputbox import InputBox, LeaveNow, REPAINT_RESERVE
+from .inputbox import InputBox, LeaveNow
 from . import resume as resume_mod
 from .parse import parse_line
 from .registry import REGISTRY
@@ -112,13 +111,6 @@ def reap_orphans(session: Session) -> list[str]:
         return []
 
 
-def ring() -> None:
-    """Ask the real terminal for its bell, once."""
-    out = get_app_session().output
-    out.bell()
-    out.flush()
-
-
 def run_shell(session: Session, *, input=None, output=None, write: Callable[[str], None] | None = None, show_home: bool = True,
               echo_write: Callable[[str], None] | None = None, clear: Callable[[], None] | None = None,
               detect: Callable[[], str | None] | None = None, continue_session: bool = False,
@@ -133,7 +125,7 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
         detect = termbg.detect_background  # the real terminal: ask it (tests inject `input` and never ask)
     if detect is not None:
         session.set_background(detect())  # before the card and the box, so the theme is final from the first line
-    console = ShellConsole(lambda: session.theme, write=write, echo_write=echo_write, clear=clear, transcript=lambda: shell.transcript, title=title_write, bell=bell or (ring if write is None else None))
+    console = ShellConsole(lambda: session.theme, write=write, echo_write=echo_write, clear=clear, transcript=lambda: shell.transcript, title=title_write, bell=bell)
     resume = resume_mod.choose(shell) if continue_session else None  # may move the shell to another repo and run
     commands = 0
     # the app session carries the injected input and output to the input box and to patch_stdout alike
@@ -168,8 +160,7 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             if was_active and not controller.active and box.resize.reset():
                 if in_box:
                     return True
-                rows = get_app_session().output.get_size().rows
-                console.repaint(max(1, rows - REPAINT_RESERVE))
+                console.repaint(console.screen.room())
             return False
 
         box.console = console

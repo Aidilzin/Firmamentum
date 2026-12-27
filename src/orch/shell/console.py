@@ -60,12 +60,6 @@ def clear_visible_screen() -> None:
     output.flush()
 
 
-def _terminal_title(text: str) -> None:
-    output = get_app_session().output
-    output.set_title(text)
-    output.flush()
-
-
 def _legacy(output: Output) -> bool:
     """The old Windows console API: it has no escape sequences and would show them as text."""
     return type(output).__name__ == "Win32Output"
@@ -96,20 +90,44 @@ async def above_box(app: Application, write: Callable[[], object]) -> None:
             write()
 
 
-def _write_ansi(s: str) -> None:
-    """Print now when no box is in the way, else above the box. Not `print_formatted_text`: with a box open it always prints later,
-    in an erase and redraw of its own, even when the box is erased already."""
-    output = get_app_session().output
+REPAINT_RESERVE = 6  # rows left free for the box (three rows), its status row and the menu's first rows when the screen is repainted
 
-    def write() -> None:
-        print_fragments(output, to_formatted_text(ANSI(s)), default_ui_style())
+
+class InlineScreen:
+    """The terminal as the inline shell uses it: output scrolls by above the input box and stays in the scrollback."""
+
+    def write(self, text: str) -> None:
+        """Print now when no box is in the way, else above the box. Not `print_formatted_text`: with a box open it always prints
+        later, in an erase and redraw of its own, even when the box is erased already."""
+        output = get_app_session().output
+
+        def write() -> None:
+            print_fragments(output, to_formatted_text(ANSI(text)), default_ui_style())
+            output.flush()
+
+        app = get_app_or_none()
+        if app is None or app.loop is None or app._running_in_terminal:
+            write()
+        else:
+            app.loop.call_soon_threadsafe(lambda: ensure_future(above_box(app, write)))
+
+    def clear(self) -> None:
+        clear_visible_screen()
+
+    def set_title(self, text: str) -> None:
+        output = get_app_session().output
+        output.set_title(text)
         output.flush()
 
-    app = get_app_or_none()
-    if app is None or app.loop is None or app._running_in_terminal:
-        write()
-    else:
-        app.loop.call_soon_threadsafe(lambda: ensure_future(above_box(app, write)))
+    def bell(self) -> None:
+        """Ask the terminal for its bell, once."""
+        output = get_app_session().output
+        output.bell()
+        output.flush()
+
+    def room(self) -> int:
+        """How many rows a repaint may fill: the window without what the box needs."""
+        return max(1, get_app_session().output.get_size().rows - REPAINT_RESERVE)
 
 
 class ShellConsole:
@@ -117,15 +135,19 @@ class ShellConsole:
                  clear: Callable[[], None] | None = None, echo_write: Callable[[str], None] | None = None,
                  transcript: Callable[[], Transcript | None] | None = None, title: Callable[[str], None] | None = None,
                  bell: Callable[[], None] | None = None) -> None:  # fmt: skip
+        def nothing(*args) -> None:
+            """A test that gives `write` has no terminal to clear, retitle or ring."""
+
         self._get_theme = get_theme
-        self._write = write or _write_ansi
+        self.screen = InlineScreen()
+        self._write = write or self.screen.write
         self._write_echo = echo_write or self._write  # a test can tell the echoed input lines from the output
         self._get_transcript = transcript or (lambda: None)  # what `print`, `line` and `echo` also record
         self._width = width
-        self._clear = clear or (lambda: (None if write else clear_visible_screen()))  # with a test's `write` there is no screen to clear
-        self._title_write = title or ((lambda text: None) if write else _terminal_title)  # a test's `write` has no terminal to retitle
+        self._clear = clear or (nothing if write else self.screen.clear)
+        self._title_write = title or (nothing if write else self.screen.set_title)
         self._title: str | None = None
-        self._bell = bell or (lambda: None)
+        self._bell = bell or (nothing if write else self.screen.bell)
         self.bells = 0  # how many times the terminal was asked to ring
         self.log = BlockLog()  # everything shown, as blocks (see blocks.py)
         self.defer = False  # True: text is rendered and recorded now but written at `flush()` (the run controller sets it)
