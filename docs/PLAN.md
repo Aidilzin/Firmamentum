@@ -146,7 +146,30 @@ Goal: feel as polished as Claude Code or Antigravity CLI, but with its own ident
    - `/clear` clears only orch's view;
    - leaving restores the terminal as it was;
    - inline mode stays as an option.
-5. 6d: inline approvals, diff viewer, `firm init`, Windows toast when a run stops. From 6c: show planning activity in one-shot `orch run`, and make planning hold the run lock, so `orch clean` cannot remove the streams of a run that is still planning. Open from the 6c real check: just after `/approve` the status row says `Maxwell` for up to a second before `testing s1`.
+
+   What the trial showed (28 Dec 2026; a full-screen prompt\_toolkit app on the main thread, the shell's loop on a second thread with a blocking `read()`, fakes only, in the ConPTY harness on Windows):
+   - All six points held: scrolling and resizing during a 5 s command, a \[y/N] question from the loop thread, Esc during `read()`, the third Ctrl-C, output 100 times a second, and a restored terminal after leaving normally, by an error and by Ctrl-C.
+   - The third Ctrl-C must not go through the loop thread, which may be stuck in a command. The key handler on the app's thread kills every live child tree (`process.kill_all_live()`) and ends the app itself; the loop thread is a daemon thread, so it cannot hold the process back. The first two presses go to the loop thread as messages.
+   - Output is shared by a lock around each append of a whole block, and a copy of the list for each draw. Without the lock the app drew half-written blocks.
+   - prompt\_toolkit misses a resize in the first half second after the app starts (its size check has nothing to compare with yet), and shows it only at the next redraw. The app needs its own check against the size it last drew.
+   - prompt\_toolkit's own handler for an error in a key or a draw waits for Enter in the middle of the screen. Replace it, so that the error ends the app and the terminal comes back.
+
+   What must still change:
+   - the input box stays on screen when Enter is pressed (inline, it goes away for about 0.07 s);
+   - `tick()` and the stop keys run on the loop's thread, only while `read()` waits; the full-screen `read()` must keep to that, because `ShellLoop` has no locks;
+   - the `?` key prints above the box, so full-screen needs its own way to show the cheat sheet;
+   - a box that stays must be emptied after Enter, and only after prompt\_toolkit has added the line to the history (it does so after the accept handler);
+   - scrolling needs a cache of drawn lines: drawing 2,000 blocks again took about 0.7 s.
+
+   Left from the audit of 6c, to do here:
+   - `/theme` and `/ascii` do not restyle older output when it is drawn again;
+   - private blocks are marked `recorded=True`;
+   - call ids start again for each job, so two calls on one run can both be `('r1', -1)`;
+   - calls hidden in a burst are never stored in the block log (62 calls gave 42 blocks), so a section cannot show them when it is opened;
+   - the block log knows no start, end or outcome of a section;
+   - `toolbar.py` and `menu.py` each have their own `_clip`.
+5. Before 6d: one place for the "next step" wording that `services.py` and `quick.py` both have, and no import of `cli` in `quick.py`.
+6. 6d: inline approvals, diff viewer, `firm init`, Windows toast when a run stops. From 6c: show planning activity in one-shot `orch run`, and make planning hold the run lock, so `orch clean` cannot remove the streams of a run that is still planning. Open from the 6c real check: just after `/approve` the status row says `Maxwell` for up to a second before `testing s1`.
 
 **Decisions (11 Nov 2026)**
 

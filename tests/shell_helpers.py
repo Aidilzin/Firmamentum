@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from contextlib import contextmanager
 
 import pytest
 import yaml
@@ -61,7 +62,7 @@ def make_session(tmp_path, repos: dict[str, str] | None = None, cwd=None, repo_o
     return Session(config_path=cfg, cwd=cwd or tmp_path, db_path=tmp_path / "usage.db", ascii_=True, **kw)
 
 
-EOF_GRACE_S = 2.0  # how long the shell has to leave after the last key before drive() closes the pipe
+EOF_GRACE_S = 2.0  # how long the reader has to leave after the last key before typing() closes the pipe
 
 
 def _one_thread_at_a_time(pipe) -> None:
@@ -79,6 +80,45 @@ def _one_thread_at_a_time(pipe) -> None:
         setattr(pipe, name, locked(getattr(pipe, name)))
 
 
+@contextmanager
+def typing(feed, last=lambda pipe: None, first: str = "", close: bool = True):
+    """A pipe to read keys from while a side thread types: it runs `feed(pipe)`, then `last(pipe)` whatever happened, so a reader
+    is never left waiting for a key that a failed step did not send. `first` is typed before the thread starts.
+
+    With `close`, running out of input is EOF, read as Ctrl-D: the pipe is closed when the `with` body has not ended EOF_GRACE_S after
+    the last key. Not at once: prompt_toolkit 3.0.53 raises when its key-flush timer reads an Enter from a closed pipe. Pass False
+    when what the last key started may take longer. An error in the thread is raised here when the body has ended."""
+    errors: list[BaseException] = []
+    left = threading.Event()  # set when the body has ended
+
+    def work() -> None:
+        try:
+            try:
+                try:
+                    feed(pipe)
+                finally:
+                    last(pipe)
+            finally:
+                if close and not left.wait(EOF_GRACE_S):
+                    pipe.close()
+        except BaseException as e:  # noqa: BLE001 - raised again on the test's own thread
+            errors.append(e)
+
+    with create_pipe_input() as pipe:
+        _one_thread_at_a_time(pipe)
+        if first:
+            pipe.send_text(first)
+        typist = threading.Thread(target=work, daemon=True)
+        typist.start()
+        try:
+            yield pipe
+        finally:
+            left.set()
+        typist.join(timeout=5)
+    if errors:
+        raise errors[0]
+
+
 def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool = False, echoes: list[str] | None = None,
           farewell: list[str] | None = None, clear=None, detect=None, continue_session=False, titles: list[str] | None = None, get_adapter=None) -> list[str]:  # fmt: skip
     """Type `keys` (use \r for Enter) into the shell; returns what it wrote, one string per console print. The echoed
@@ -89,36 +129,15 @@ def drive(session: Session, keys: str | list[tuple[float, str]], show_home: bool
     its /exit fails on what it asserts instead of hanging."""
     chunks = [(0.0, keys)] if isinstance(keys, str) else keys
     said: list[str] = []
-    errors: list[BaseException] = []
-    left = threading.Event()  # set when run_shell has returned
-    with create_pipe_input() as pipe:
-        _one_thread_at_a_time(pipe)
-        pipe.send_text(chunks[0][1])
 
-        def feed() -> None:
-            try:
-                try:
-                    for delay, text in chunks[1:]:
-                        time.sleep(delay)
-                        pipe.send_text(text)
-                finally:
-                    # Out of input is EOF, read as Ctrl-D: a session that is missing its /exit ends instead of waiting for ever.
-                    # Not closed at once: prompt_toolkit 3.0.53 raises when its key-flush timer reads an Enter from a closed pipe.
-                    if not left.wait(EOF_GRACE_S):
-                        pipe.close()
-            except BaseException as e:  # noqa: BLE001 - raised again on the test's own thread
-                errors.append(e)
+    def feed(pipe) -> None:
+        for delay, text in chunks[1:]:
+            time.sleep(delay)
+            pipe.send_text(text)
 
-        feeder = threading.Thread(target=feed, daemon=True)
-        feeder.start()
-        sink = echoes if echoes is not None else []
-        try:
-            run_shell(session, input=pipe, output=DummyOutput(), write=said.append, show_home=show_home, echo_write=sink.append, clear=clear, detect=detect, continue_session=continue_session, title_write=titles.append if titles is not None else None, get_adapter=get_adapter)
-        finally:
-            left.set()
-        feeder.join(timeout=5)
-    if errors:
-        raise errors[0]
+    sink = echoes if echoes is not None else []
+    with typing(feed, first=chunks[0][1]) as pipe:
+        run_shell(session, input=pipe, output=DummyOutput(), write=said.append, show_home=show_home, echo_write=sink.append, clear=clear, detect=detect, continue_session=continue_session, title_write=titles.append if titles is not None else None, get_adapter=get_adapter)
     if said and said[-1].startswith("orch closed"):
         last = said.pop()
         if farewell is not None:
@@ -217,34 +236,21 @@ def type_into_box(session: Session, typed: str, final: str = "\r", size: tuple[i
     raw = io.StringIO()
     out = Vt100_Output(raw, lambda: Size(*size), term="xterm", default_color_depth=ColorDepth.TRUE_COLOR, enable_cpr=False)
     shots: list[list[str]] = []
-    errors: list[BaseException] = []
     shell = ShellSession(session)
     box = InputBox(shell, InMemoryHistory(), OrchCompleter(shell))
     box.ttimeoutlen = 0.05
     if setup:
         setup(box, shell)
-    with create_pipe_input() as pipe, create_app_session(input=pipe, output=out):
-        _one_thread_at_a_time(pipe)
 
-        def feed() -> None:
-            try:
-                try:
-                    time.sleep(0.2)
-                    pipe.send_text(typed)
-                    time.sleep(wait)
-                    shots.append(screen_lines(wait_for_screen(box), size[1]))
-                finally:
-                    pipe.send_text(final)  # whatever happened above: without it read() waits for ever
-            except BaseException as e:  # noqa: BLE001 - raised again on the test's own thread
-                errors.append(e)
+    def feed(pipe) -> None:
+        time.sleep(0.2)
+        pipe.send_text(typed)
+        time.sleep(wait)
+        shots.append(screen_lines(wait_for_screen(box), size[1]))
 
-        t = threading.Thread(target=feed, daemon=True)
-        t.start()
+    with typing(feed, last=lambda pipe: pipe.send_text(final)) as pipe, create_app_session(input=pipe, output=out):
         try:
             result = box.read(plain=True) if plain else box.read()
         except BaseException as e:  # KeyboardInterrupt and EOFError are results here
             result = e
-        t.join(timeout=5)
-    if errors:
-        raise errors[0]
     return result, shots[0] if shots else [], raw.getvalue()

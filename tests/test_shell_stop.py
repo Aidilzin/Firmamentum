@@ -19,7 +19,7 @@ from orch.runs import load_meta
 from orch.shell.parse import parse_line
 from orch.shell.registry import REGISTRY
 from shell_golden import check
-from shell_helpers import make_session, no_real_cli  # noqa: F401
+from shell_helpers import make_session, no_real_cli, typing  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures("no_real_cli")
 ESC, CTRL_C, CTRL_D = "\x1b", "\x03", "\x04"
@@ -49,40 +49,30 @@ class Script:
         raise AssertionError(f"never saw {needle!r}; the screen said:\n{self.text()}")
 
     def run(self, steps, timeout=120.0):
-        from prompt_toolkit.input import create_pipe_input
         from prompt_toolkit.output import DummyOutput
 
         from orch.shell import run_shell
-        from shell_helpers import _one_thread_at_a_time
 
-        errors = []
-        with create_pipe_input() as pipe:
-            _one_thread_at_a_time(pipe)
+        def feed(pipe):
+            try:
+                for item in steps:
+                    if isinstance(item, str):
+                        pipe.send_text(item)
+                    elif isinstance(item, (int, float)):
+                        time.sleep(item)
+                    elif isinstance(item, threading.Event):
+                        assert item.wait(60), "an event the test waited for never came"
+                    elif isinstance(item, tuple):
+                        self.wait_text(item[0])
+                    else:
+                        item()
+            except BaseException:
+                pipe.send_text("\x04\x04\x04")
+                raise
 
-            def feed():
-                try:
-                    for item in steps:
-                        if isinstance(item, str):
-                            pipe.send_text(item)
-                        elif isinstance(item, (int, float)):
-                            time.sleep(item)
-                        elif isinstance(item, threading.Event):
-                            assert item.wait(60), "an event the test waited for never came"
-                        elif isinstance(item, tuple):
-                            self.wait_text(item[0])
-                        else:
-                            item()
-                except BaseException as e:  # noqa: BLE001
-                    errors.append(e)
-                    pipe.send_text("\x04\x04\x04")
-
-            t = threading.Thread(target=feed, daemon=True)
-            t.start()
+        with typing(feed, close=False) as pipe:  # the shell may need longer than the grace to stop a run and leave
             self.rc = run_shell(self.session, input=pipe, output=DummyOutput(), write=self.said.append, show_home=False,
                                 get_adapter=lambda name: self.fb)  # fmt: skip
-            t.join(timeout=5)
-        if errors:
-            raise errors[0]
         return self.rc
 
     def run_meta(self):
