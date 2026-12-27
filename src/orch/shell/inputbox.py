@@ -467,5 +467,5 @@ class InputBox:
             elif self.console.pending:
                 await above_box(app, self.console.flush)
                 app.invalidate()  # idle ticks draw nothing at all: the status row is redrawn by `_animate` while a job works
-            if not buffer.text and self.drain_ready():
+            if not plain and not buffer.text and self.drain_ready():  # a question waits for its answer
                 app.exit(result="")  # the job ended with lines queued: hand control back to the loop, which runs them

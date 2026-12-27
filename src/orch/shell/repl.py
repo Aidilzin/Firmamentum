@@ -124,18 +124,17 @@ class ShellLoop:
     def run_line(self, text: str) -> bool:
         """One logical line, as typed or as queued. False means leave the shell."""
         controller, console = self.controller, self.console
+        parsed = parse_line(text, REGISTRY)
+        how = during_run(parsed) if controller.active else "now"
+        if how == "queue":
+            place = controller.enqueue(text)
+            console.line(f"{self.shell.session.theme.sym('star_pending')} queued {place}: {text}", "dim")
+            return True  # not counted yet: it is a command when it runs
         if text.strip():
             self.commands += 1
-        parsed = parse_line(text, REGISTRY)
-        if controller.active:
-            how = during_run(parsed)
-            if how == "queue":
-                place = controller.enqueue(text)
-                console.line(f"{self.shell.session.theme.sym('star_pending')} queued {place}: {text}", "dim")
-                return True
-            if how == "refuse":
-                console.line(refusal(parsed.name), "warning")
-                return True
+        if how == "refuse":
+            console.line(refusal(parsed.name), "warning")
+            return True
         try:
             if not dispatch(self.shell, parsed, console, self.confirm) and self.confirm_leave():
                 return False
@@ -193,7 +192,11 @@ class ShellLoop:
         controller = self.controller
         if not controller.active:
             return True
-        if not self.confirm("A run is working. Stop it and leave?"):
+        leave = self.confirm("A run is working. Stop it and leave?")
+        if not controller.active:  # it ended while the question was open; the answer still counts
+            self.console.line("The run has already ended.", "dim")
+            return leave
+        if not leave:
             return False
         controller.stop()
         end = time.monotonic() + LEAVE_WAIT_S
