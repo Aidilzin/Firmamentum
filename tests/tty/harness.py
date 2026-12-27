@@ -8,6 +8,7 @@ Every wait has a timeout; a timeout fails with the last screen printed, so a fai
 
 from __future__ import annotations
 
+import copy
 import os
 import re
 import sys
@@ -25,6 +26,28 @@ DEFAULT_WAIT = 10.0
 SETTLE = 0.4  # no output for this long, and the screen is the same as before: it has settled
 
 
+class Screen(pyte.Screen):
+    """pyte knows only one screen: this one keeps the main screen aside while the alternate one is on, as a terminal does."""
+
+    main = None
+
+    def set_mode(self, *modes, **kw):
+        super().set_mode(*modes, **kw)
+        if kw.get("private") and 1049 in modes and self.main is None:
+            self.main = (copy.deepcopy(self.buffer), copy.copy(self.cursor))
+            self.erase_in_display(2)
+
+    def reset_mode(self, *modes, **kw):
+        super().reset_mode(*modes, **kw)
+        if kw.get("private") and 1049 in modes and self.main is not None:
+            saved, cursor = self.main
+            self.main = None
+            self.buffer.clear()
+            self.buffer.update(saved)
+            self.cursor = cursor
+            self.dirty.update(range(self.lines))
+
+
 class ScreenTimeout(AssertionError):
     pass
 
@@ -32,7 +55,7 @@ class ScreenTimeout(AssertionError):
 class TtyShell:
     def __init__(self, tmp_path: Path, *, size: tuple[int, int] = (ROWS, COLS), background: str | None = "rgb:0000/0000/0000",
                  env: dict[str, str] | None = None, args: list[str] | None = None, config_ui: dict | None = None, history: list[str] | None = None,
-                 repo_options: dict | None = None) -> None:  # fmt: skip
+                 repo_options: dict | None = None, program: list[str] | None = None) -> None:  # fmt: skip
         from shell_helpers import make_config  # noqa: PLC0415 - tests/ is on sys.path under pytest
 
         self.rows, self.cols = size
@@ -47,13 +70,13 @@ class TtyShell:
         child_env.update(LOCALAPPDATA=str(self.local), ORCH_CONFIG=str(self.config), WT_SESSION="tty-test", PYTHONUTF8="1",
                          TERM_PROGRAM="", COLORTERM="truecolor")  # fmt: skip
         child_env.update(env or {})
-        self.screen = pyte.Screen(self.cols, self.rows)
+        self.screen = Screen(self.cols, self.rows)
         self._stream = pyte.Stream(self.screen)
         self._lock = threading.Lock()
         self._last_output = time.monotonic()
         self.raw = ""
         self.osc11_queries = 0
-        self._pty = PtyProcess.spawn([sys.executable, str(LAUNCH), *(args or [])], cwd=str(self.repo), env=child_env,
+        self._pty = PtyProcess.spawn(program or [sys.executable, str(LAUNCH), *(args or [])], cwd=str(self.repo), env=child_env,
                                      dimensions=(self.rows, self.cols))  # fmt: skip
         self._reader = threading.Thread(target=self._read, daemon=True)
         self._reader.start()
