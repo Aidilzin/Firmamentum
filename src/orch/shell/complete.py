@@ -7,6 +7,7 @@ never reaches the prompt."""
 
 from __future__ import annotations
 
+import time
 from typing import Callable, Iterable, Iterator
 
 from prompt_toolkit.completion import CompleteEvent, Completer, Completion, PathCompleter
@@ -16,7 +17,7 @@ from ..config import ROLE_NAMES
 from ..runs import list_runs, load_meta
 from ..theme import THEME_NAMES, demon_label
 from .registry import REGISTRY, Arg, ArgKind, Spec
-from .state import ShellSession
+from .state import StateSource
 
 CACHE_TTL_S = 3.0  # run lists and step lists are read from disk; typing must never wait on that
 WINDOWS = ("30m", "5h", "24h", "7d")
@@ -52,9 +53,9 @@ def split_words(text: str) -> tuple[list[str], str, str | None]:
 
 
 class OrchCompleter(Completer):
-    def __init__(self, shell: ShellSession, clock: Callable[[], float] | None = None) -> None:
-        self.shell = shell
-        self._clock = clock or shell._clock
+    def __init__(self, source: StateSource, clock: Callable[[], float] = time.monotonic) -> None:
+        self.source = source
+        self._clock = clock
         self._cache: dict[object, tuple[float, object]] = {}
 
     # ---- the entry point ----
@@ -106,7 +107,7 @@ class OrchCompleter(Completer):
         if kind is ArgKind.RUN:
             return self._runs(low, _flag_value(words, "--repo"))
         if kind is ArgKind.REPO:
-            cfg = self.shell.session.config_or_none
+            cfg = self.source.box_state().config
             return [(n, str(r.path)) for n, r in (cfg.repos.items() if cfg else []) if n.lower().startswith(low)]
         if kind in (ArgKind.STEP, ArgKind.STEP_WAITING):
             wanted = STEP_STATUS.get(spec.name) if kind is ArgKind.STEP_WAITING else None
@@ -133,25 +134,26 @@ class OrchCompleter(Completer):
         return value
 
     def _runs(self, low: str, repo_arg: str | None) -> list[Candidate]:
-        repo = self.shell.session.repo(repo_arg)
+        repo = self.source.box_state().repo(repo_arg)
         runs = self._cached(("runs", str(repo.path)), lambda: list_runs(repo.path))
         out = [("@last", "the newest run")] if "@last".startswith(low) else []
         return out + [(r.run_id, r.shown_status) for r in runs if r.run_id.lower().startswith(low)]  # type: ignore[union-attr]
 
     def _steps(self, low: str, wanted: tuple[str, ...] | None, repo_arg: str | None) -> list[Candidate]:
-        run_dir = self.shell.find_run_dir("@last" if repo_arg else None, repo_arg)
+        state = self.source.box_state()
+        run_dir = state.find_run_dir("@last" if repo_arg else None, repo_arg)
         meta = self._cached(("meta", str(run_dir)), lambda: load_meta(run_dir))
         out = []
         for sid, st in (meta.get("steps") or {}).items():  # type: ignore[union-attr]
             if sid.lower().startswith(low) and (wanted is None or st.get("status") in wanted):
-                out.append((sid, f"{st.get('status')} {self.shell.session.theme.dot} {st.get('title', '')}"[:60]))
+                out.append((sid, f"{st.get('status')} {state.theme.dot} {st.get('title', '')}"[:60]))
         return out
 
     def _role_models(self, typed: str) -> list[Candidate]:
         role, eq, model = typed.partition("=")
         if not eq:
             return [(f"{r}=", demon_label(r)) for r in ROLE_NAMES if r.startswith(role.lower())]
-        cfg = self.shell.session.config_or_none
+        cfg = self.source.box_state().config
         if cfg is None or role not in ROLE_NAMES:
             return []
         seen: dict[str, str] = {}

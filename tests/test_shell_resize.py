@@ -131,7 +131,7 @@ def test_reset_on_job_end_repaints_pending_resize(tmp_path, monkeypatch):
         calls += 1
         if calls == 1:
             # Start a job, simulate a resize before debounce fires, then wait for the job to finish
-            self.shell.controller.start(Job(label="ask", work=lambda ctx: (done.set(), "ok")[1]))
+            self.source.controller.start(Job(label="ask", work=lambda ctx: (done.set(), "ok")[1]))
             done.wait(timeout=5)
             self.resize.poll(100, 0.0)
             self.resize.poll(80, 1.0)  # dirty, debounce not elapsed
@@ -185,7 +185,7 @@ def test_reset_on_job_end_inside_box_repaints_via_tick(tmp_path, monkeypatch):
         while not (created and created[0].app) and time.monotonic() < deadline:  # the box exists before its controller does: wait for its first read
             time.sleep(0.02)
         box = created[0]
-        box.shell.controller.start(Job(label="ask", work=lambda ctx: (started.set(), release.wait(5), "ok")[2]))
+        box.source.controller.start(Job(label="ask", work=lambda ctx: (started.set(), release.wait(5), "ok")[2]))
         started.wait(timeout=5)
         box.resize.poll(100, 0.0)
         box.resize.poll(80, 1.0)  # dirty; 60 s debounce will NOT elapse

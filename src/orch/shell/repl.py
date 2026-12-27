@@ -57,11 +57,9 @@ class ShellLoop:
         box.pump = self.tick
         box.notify = lambda text: console.line(text, "warning")
         box.show_sheet = lambda: console.print(Drawn(lambda theme, width: cheat_sheet(theme)))
-        box.job_active = lambda: self.controller.active
         box.on_stop = self.controller.stop
         box.on_interrupt = self.controller.press
         box.pull_back = self.controller.pop_last
-        box.queue_waits = lambda: bool(self.controller.queue)
         box.drain_ready = self.queue_ready
 
     # ---- the loop ----

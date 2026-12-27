@@ -10,7 +10,7 @@ from prompt_toolkit.completion import Completion
 
 from ..theme import Theme
 from .registry import REGISTRY
-from .toolbar import Fragments, pt_style
+from .toolbar import Fragments, clip_row, pt_style
 
 MENU_ROWS = 8  # most rows the menu shows; one of them says how many more there are
 NARROW = 60  # below this many columns the one-line descriptions are left out
@@ -45,21 +45,11 @@ def menu_rows(completions: Sequence[Completion], selected: int | None, width: in
         row: Fragments = [("", "  "), (hot if on else dim, mark + " " if on else "  "), (hot if on else text, f"{c.text:<{name_w}}")]
         if width >= NARROW and c.display_meta_text:
             row.append((dim, c.display_meta_text))
-        rows.append(_clip(row, width))
+        rows.append(clip_row(row, width))
     if total > shown:
         more = total - shown
-        rows.append(_clip([("", "    "), (dim, f"{'...' if theme.ascii else '…'} {more} more")], width))
+        rows.append(clip_row([("", "    "), (dim, f"{'...' if theme.ascii else '…'} {more} more")], width))
     return rows
-
-
-def _clip(row: Fragments, width: int) -> Fragments:
-    out: Fragments = []
-    for style, t in row:
-        if width <= 0:
-            break
-        out.append((style, t[:width]))
-        width -= len(t)
-    return out
 
 
 def as_fragments(rows: list[Fragments]) -> Fragments:

@@ -7,16 +7,17 @@ from __future__ import annotations
 import json
 import os
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Mapping, Protocol
 
 from .. import budget
 from ..adapters import default_get_adapter
-from ..config import ConfigError
+from ..config import Config, ConfigError, ResolvedRepo, resolve_repo
 from ..runs import RunNotFound, find_run, is_stale, list_runs, load_meta
 from ..session import Session
-from ..theme import THEME_NAMES
+from ..theme import THEME_NAMES, Theme
 from .toolbar import Activity, ToolbarData
 from .transcript import DIR_NAME as TRANSCRIPT_DIR
 from .transcript import Transcript
@@ -43,6 +44,60 @@ def save_prefs(path: Path, prefs: dict) -> None:
         os.replace(tmp, path)
     except OSError:  # forgetting a preference is not worth stopping the shell
         tmp.unlink(missing_ok=True)
+
+
+@dataclass(frozen=True)
+class BoxState:
+    """All the input box and Tab completion need to know. It is one record that never changes, so a thread that draws can hold it
+    while the shell's own thread works; a newer one replaces it whole."""
+
+    theme: Theme
+    config: Config | None  # a loaded Config is replaced by a reload, never modified
+    numbers: ToolbarData
+    activity: Activity | None  # what the status row shows: the working job, or what waits for you
+    working: bool  # the row moves (the demon's animation, the elapsed time)
+    job_active: bool  # a job works: Esc stops it, Ctrl-C counts
+    queue_waits: bool  # lines are queued
+    run_id: str | None
+    repo_arg: str | None
+    cwd: Path
+    env: Mapping[str, str]
+
+    @property
+    def reduced_motion(self) -> bool:
+        return bool(self.config and self.config.ui.reduced_motion)
+
+    def repo(self, arg: str | None = None) -> ResolvedRepo:
+        """As `Session.repo`. Raises ConfigError."""
+        if self.config is None:
+            raise ConfigError("the config could not be read")
+        return resolve_repo(self.config, arg or self.repo_arg, cwd=self.cwd)
+
+    def find_run_dir(self, token: str | None, repo_arg: str | None = None) -> Path:
+        return find_run_dir(self.repo(repo_arg), self.run_id, token, repo_arg)
+
+
+class StateSource(Protocol):
+    """Who gives the box its state: the ShellSession itself (one thread), or a record the loop thread keeps up to date."""
+
+    def box_state(self) -> BoxState: ...
+
+
+def find_run_dir(repo: ResolvedRepo, current: str | None, token: str | None, repo_arg: str | None = None) -> Path:
+    """The run folder for `token`: an id or unique prefix, `@last` (the newest), or None for the `current` run.
+    Raises RunNotFound with a message that says what to do."""
+    if token == "@last":
+        runs = list_runs(repo.path)
+        if not runs:
+            raise RunNotFound(f"no runs in {repo.name or repo.path}")
+        return runs[0].path
+    if token is None:
+        if repo_arg:  # the current run belongs to the session repo
+            raise RunNotFound("give a run id or @last when you use --repo")
+        if not current:
+            raise RunNotFound("no current run; /runs lists them, /use <run> picks one")
+        token = current
+    return find_run(repo.path, token)
 
 
 class ShellSession:
@@ -161,21 +216,16 @@ class ShellSession:
         return runs[0].run_id if runs else None
 
     def find_run_dir(self, token: str | None, repo_arg: str | None = None) -> Path:
-        """The run folder for `token`: an id or unique prefix, `@last` (the newest), or None for the current run.
-        Raises RunNotFound with a message that says what to do."""
-        repo = self.session.repo(repo_arg)
-        if token == "@last":
-            runs = list_runs(repo.path)
-            if not runs:
-                raise RunNotFound(f"no runs in {repo.name or repo.path}")
-            return runs[0].path
-        if token is None:
-            if repo_arg:  # the current run belongs to the session repo
-                raise RunNotFound("give a run id or @last when you use --repo")
-            if not self.run_id:
-                raise RunNotFound("no current run; /runs lists them, /use <run> picks one")
-            token = self.run_id
-        return find_run(repo.path, token)
+        return find_run_dir(self.session.repo(repo_arg), self.run_id, token, repo_arg)
+
+    # ---- what the box shows ----
+    def box_state(self) -> BoxState:
+        """The state of this moment. Only the thread that owns the session may ask."""
+        s, c = self.session, self.controller
+        return BoxState(
+            theme=s.theme, config=s.config_or_none, numbers=self.glance(), activity=self.shown_activity, working=self.activity is not None,
+            job_active=bool(c and c.active), queue_waits=bool(c and c.queue), run_id=self.run_id, repo_arg=s.repo_arg, cwd=s.cwd, env=s.env,
+        )  # fmt: skip
 
     # ---- toolbar numbers ----
     def invalidate(self) -> None:

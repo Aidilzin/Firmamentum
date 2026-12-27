@@ -94,7 +94,8 @@ def _length(frags: Fragments) -> int:
     return sum(len(t) for _, t in frags)
 
 
-def _clip(frags: Fragments, width: int) -> Fragments:
+def clip_row(frags: Fragments, width: int) -> Fragments:
+    """The part of a row that fits in `width`."""
     out: Fragments = []
     for style, t in frags:
         if width <= 0:
@@ -141,6 +142,6 @@ def status_row(data: ToolbarData, activity: Activity | None, theme: Theme, width
         left = _activity_fragments(replace(activity, latest=""), theme, now, reduced_motion, width)
     right = _join(list(groups.values()), theme)
     if left and margin + _length(left) + margin + _length(right) > width:
-        left = _clip(left, max(0, width - margin * 2 - _length(right)))  # a long phase is cut before the numbers are
+        left = clip_row(left, max(0, width - margin * 2 - _length(right)))  # a long phase is cut before the numbers are
     gap = max(margin, width - margin - _length(left) - _length(right))
-    return _clip([("", " " * margin), *left, ("", " " * gap), *right], width)
+    return clip_row([("", " " * margin), *left, ("", " " * gap), *right], width)

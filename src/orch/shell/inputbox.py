@@ -38,7 +38,7 @@ from .console import above_box
 from .frame import round_frame
 from .menu import MENU_ROWS, as_fragments, menu_rows, order_names
 from .registry import REGISTRY
-from .state import ShellSession
+from .state import BoxState, StateSource
 from .toolbar import pt_style, status_row
 from .types import LeaveNow
 
@@ -108,15 +108,15 @@ class BoxParts:
 
 
 class InputBox:
-    def __init__(self, shell: ShellSession, history: History, completer: Completer, clock: Callable[[], float] = time.monotonic) -> None:
-        self.shell, self.history, self.completer, self.clock = shell, history, completer, clock
+    def __init__(self, source: StateSource, history: History, completer: Completer, clock: Callable[[], float] = time.monotonic) -> None:
+        self.source, self.history, self.completer, self.clock = source, history, completer, clock
         self.ttimeoutlen: float = 0.5  # how long a lone Esc waits to be sure it is not the start of an escape sequence
         self.timeoutlen: float = 1.0
-        self.job_active: Callable[[], bool] = lambda: False  # a job works: Esc stops it, Ctrl-C counts
+        self.job_active: Callable[[], bool] = lambda: self.state.job_active  # a job works: Esc stops it, Ctrl-C counts
         self.on_stop: Callable[[], object] = lambda: None  # Esc on an empty line
         self.on_interrupt: Callable[[], int] = lambda: 0  # Ctrl-C on an empty line; returns how many presses there have been
         self.pull_back: Callable[[], str | None] = lambda: None  # Up on an empty line: the newest queued line
-        self.queue_waits: Callable[[], bool] = lambda: False  # lines are queued
+        self.queue_waits: Callable[[], bool] = lambda: self.state.queue_waits  # lines are queued
         self.drain_ready: Callable[[], bool] = lambda: False  # the job ended and queued lines can run now
         self.pump: Callable[[], object] | None = None  # the run controller's `pump` (set by the loop)
         self.console = None  # the ShellConsole the pump's output goes to
@@ -133,13 +133,17 @@ class InputBox:
         self._built_style: Style | None = None
 
     @property
+    def state(self) -> BoxState:
+        """What the shell looks like now. The box asks for this and nothing else, so it may run on another thread than the shell."""
+        return self.source.box_state()
+
+    @property
     def theme(self) -> Theme:
-        return self.shell.session.theme
+        return self.state.theme
 
     @property
     def reduced_motion(self) -> bool:
-        cfg = self.shell.session.config_or_none
-        return bool(cfg and cfg.ui.reduced_motion)
+        return self.state.reduced_motion
 
     def refresh_seconds(self, active: bool) -> float | None:
         """How often the box redraws by itself: never when idle, about six times a second while a run works (the spinner), and
@@ -168,7 +172,8 @@ class InputBox:
 
     def _status(self) -> list[tuple[str, str]]:
         width = get_app().output.get_size().columns
-        return status_row(self.shell.glance(), self.shell.shown_activity, self.theme, width, self.clock(), self.reduced_motion)
+        s = self.state
+        return status_row(s.numbers, s.activity, s.theme, width, self.clock(), s.reduced_motion)
 
     # ---- the slash menu: state ----
     @staticmethod
@@ -242,7 +247,7 @@ class InputBox:
         """Ctrl+G: hand the text to the editor with the terminal given back to it, then put the result in the box."""
 
         def work() -> None:
-            res = editor.edit_text(buffer.text, self.shell.session.env, self.run_editor)
+            res = editor.edit_text(buffer.text, self.state.env, self.run_editor)
             if res.text is not None:
                 buffer.text = res.text
                 buffer.cursor_position = len(res.text)
@@ -437,7 +442,7 @@ class InputBox:
         """Redraw the status row while a job works, and once more when it ends. Not prompt_toolkit's `refresh_interval`: it is read
         only when the application starts, so a box open when a job ended went on redrawing until the next input."""
         while True:
-            interval = self.refresh_seconds(self.shell.activity is not None)
+            interval = self.refresh_seconds(self.state.working)
             await asyncio.sleep(interval or self.TICK_S)
             if interval is not None:
                 app.invalidate()
