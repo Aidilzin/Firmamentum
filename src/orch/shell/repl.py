@@ -15,6 +15,7 @@ from ..gitproc import GitStopped
 from .cheatsheet import cheat_sheet
 from .controller import RunController
 from .dispatch import dispatch, during_run, refusal
+from .draw import Drawn
 from .parse import parse_line
 from .registry import REGISTRY
 from .state import ShellSession
@@ -55,7 +56,7 @@ class ShellLoop:
         box.console = console
         box.pump = self.tick
         box.notify = lambda text: console.line(text, "warning")
-        box.show_sheet = lambda: console.print(cheat_sheet(shell.session.theme))
+        box.show_sheet = lambda: console.print(Drawn(lambda theme, width: cheat_sheet(theme)))
         box.job_active = lambda: self.controller.active
         box.on_stop = self.controller.stop
         box.on_interrupt = self.controller.press
@@ -129,7 +130,7 @@ class ShellLoop:
         how = during_run(parsed) if controller.active else "now"
         if how == "queue":
             place = controller.enqueue(text)
-            console.line(f"{self.shell.session.theme.sym('star_pending')} queued {place}: {text}", "dim")
+            console.line(lambda theme: f"{theme.sym('star_pending')} queued {place}: {text}", "dim")
             return True  # not counted yet: it is a command when it runs
         if text.strip():
             self.commands += 1
@@ -161,7 +162,8 @@ class ShellLoop:
                 return True  # said once for this job; the lines stay queued until you take them back or the next job ends
             self._told_serial = controller.serial
             n = len(controller.queue)
-            self.console.line(f"{n} queued line{'s' if n != 1 else ''} not run (you stopped the run); {'up' if self.shell.session.theme.ascii else '↑'} brings {'them' if n != 1 else 'it'} back.", "warning")
+            lines, them = ("lines", "them") if n != 1 else ("line", "it")
+            self.console.line(lambda theme: f"{n} queued {lines} not run (you stopped the run); {'up' if theme.ascii else '↑'} brings {them} back.", "warning")
             return True
         while controller.drain_ready:
             text = controller.queue.pop(0)

@@ -1,8 +1,7 @@
 """The shell transcript as a list of rendered blocks, not raw prints.
 
-A block is one thing the shell showed: a line you typed, a piece of output, an agent's text. It holds the renderables it was
-made from (rich objects or plain text), not the ANSI that was written, so a front end that owns the whole screen (6e) can draw
-the same list again at another width or in another theme. `ShellConsole` builds one block for everything it shows."""
+A block is one thing the shell showed: a line you typed, a piece of output, an agent's text. It holds what was said and what it
+means (draw.py), not the ANSI that was written, so the same list can be drawn again at another width or in another theme. `ShellConsole` builds one block for everything it shows."""
 
 from __future__ import annotations
 
@@ -18,7 +17,7 @@ KINDS = ("echo", "out", "demon", "replay", "activity")  # a line typed, shell ou
 class Block:
     seq: int  # order in this shell, starting at 1
     kind: str  # one of KINDS
-    body: tuple[Any, ...]  # what is drawn: rich renderables or str (untrusted text); rendered with the theme and width of the moment
+    body: tuple[Any, ...]  # what is drawn (draw.py): Words, Drawn or str (untrusted text), rendered with the theme and width of the moment
     recorded: bool  # False: the transcript file never sees it (agent text, a replay)
     role: str | None = None  # a demon role, for the colour of its section
     run_id: str | None = None

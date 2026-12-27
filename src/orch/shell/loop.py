@@ -13,6 +13,7 @@ from .. import doctor, termbg
 from ..session import Session
 from .complete import OrchCompleter
 from .console import ShellConsole
+from .draw import Drawn
 from .inputbox import InputBox
 from .repl import ShellLoop
 from . import resume as resume_mod
@@ -42,7 +43,8 @@ class CappedFileHistory(FileHistory):
 
 
 def _show_welcome(shell: ShellSession, console: ShellConsole) -> None:
-    console.print(welcome_card(welcome_data(shell), shell.session.theme, console.width))
+    data = welcome_data(shell)
+    console.print(Drawn(lambda theme, width: welcome_card(data, theme, width)))
 
 
 def _show_resumed(shell: ShellSession, console: ShellConsole, resume: resume_mod.Resume) -> None:
@@ -53,9 +55,8 @@ def _show_resumed(shell: ShellSession, console: ShellConsole, resume: resume_mod
     if saved is None:
         return
     when = saved.started.astimezone().strftime("%d %b %H:%M")
-    rule = shell.session.theme.sym("line") * 2
-    heading = f"{rule} resumed: session of {when}, repo {saved.repo}, last {len(saved.lines)} lines {rule}"
-    console.replay(heading, saved.lines)
+    said = f"resumed: session of {when}, repo {saved.repo}, last {len(saved.lines)} lines"
+    console.replay(lambda theme: f"{theme.sym('line') * 2} {said} {theme.sym('line') * 2}", saved.lines)
     t = shell.transcript
     if t is not None:  # carried forward, so the session after this one can still see them
         t.add("mark", f"resumed: session of {when}")

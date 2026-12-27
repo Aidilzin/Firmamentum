@@ -13,7 +13,7 @@ import io
 import shutil
 from asyncio import ensure_future
 from contextlib import contextmanager, nullcontext
-from typing import Callable, ContextManager, Iterator
+from typing import Any, Callable, ContextManager, Iterable, Iterator
 
 from prompt_toolkit.application import Application, in_terminal
 from prompt_toolkit.application.current import get_app_or_none, get_app_session
@@ -24,17 +24,13 @@ from prompt_toolkit.shortcuts import clear as clear_terminal
 from prompt_toolkit.styles import default_ui_style
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.segment import Segment
-from rich.table import Table
-from rich.text import Text
 
-from ..live import ActivityLine
-from ..theme import Theme, demon_name, safe
+from ..theme import Theme, safe  # noqa: F401  (`safe` re-exported)
 from .blocks import BlockLog
+from .draw import Words, activity_body, demon_body, echo_body, renderables, replay_body
 from .transcript import Transcript
 
-
-
-class _Clean:
+class Clean:
     """Renders `inner` and makes every piece of text safe. A renderable built by orch itself (the run header, the doctor list)
     still holds text from a plan, a diff or an agent, so nothing is trusted just because it is not a plain string."""
 
@@ -44,6 +40,22 @@ class _Clean:
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
         for seg in console.render(self.inner, options):
             yield seg if seg.control or not seg.text else Segment(safe(seg.text), seg.style)
+
+
+def rich_console(theme: Theme, width: int, file: io.StringIO | None = None) -> Console:
+    return Console(
+        file=file or io.StringIO(), force_terminal=theme.color, color_system="truecolor" if theme.color else None,
+        width=width, markup=False, highlight=False, emoji=False, legacy_windows=False,
+    )  # fmt: skip
+
+
+def to_ansi(body: Iterable[Any], theme: Theme, width: int) -> str:
+    """The ANSI (or, without colour, plain) text of a body, each item on its own line(s), control characters made visible."""
+    buf = io.StringIO()
+    console = rich_console(theme, width, buf)
+    for item in renderables(body, theme, width):  # one by one: rich would join several Text objects on one line
+        console.print(Clean(item))
+    return buf.getvalue()
 
 
 CLEAR_AND_HOME = "\x1b[2J\x1b[H"  # erase the visible screen, then the cursor to the top-left cell; never ESC[3J (scrollback)
@@ -161,20 +173,9 @@ class ShellConsole:
     def width(self) -> int:
         return self._width or max(20, shutil.get_terminal_size((100, 24)).columns)
 
-    def render(self, *renderables) -> str:
-        """The ANSI (or, without colour, plain) text of the renderables, each on its own line(s). A `str` is untrusted text,
-        shown as it is; control characters are made visible in everything."""
-        theme = self.theme
-        items = [Text(safe(r)) if isinstance(r, str) else r for r in renderables]
-        buf = io.StringIO()
-        console = Console(
-            file=buf, force_terminal=theme.color, color_system="truecolor" if theme.color else None,
-            width=self.width,
-            markup=False, highlight=False, emoji=False, legacy_windows=False,
-        )  # fmt: skip
-        for item in items:  # one by one: rich would join several Text objects on one line
-            console.print(_Clean(item))
-        return buf.getvalue()
+    def render(self, *body) -> str:
+        """The ANSI (or, without colour, plain) text of what a block holds (draw.py), in the theme and width of this moment."""
+        return to_ansi(body, self.theme, self.width)
 
     def _show(self, write: Callable[[str], None], text: str) -> None:
         if self.defer:
@@ -198,9 +199,10 @@ class ShellConsole:
             write(text)
         return len(pending)
 
-    def print(self, *renderables, role: str | None = None) -> None:
-        self.log.add("out", renderables, role=role)
-        text = self.render(*renderables)
+    def print(self, *body, role: str | None = None) -> None:
+        """Show text (`str`, `Words`) or a `Drawn`; anything with a colour or a glyph in it must be a `Drawn`, or it cannot be restyled."""
+        self.log.add("out", body, role=role)
+        text = self.render(*body)
         self._show(self._write, text)
         t = self._get_transcript()
         if t is not None:
@@ -211,17 +213,6 @@ class ShellConsole:
         t = self._get_transcript()
         return t.private(placeholder) if t is not None else nullcontext()
 
-    def _echo_text(self, text: str) -> str:
-        theme = self.theme
-        t = Text()
-        first, *more = safe(text).split("\n")  # a multi-line input: the later lines get the dim continuation mark
-        t.append(theme.prompt_mark() + " ", style=theme.style("dim"))
-        t.append(first, style=theme.style("text"))
-        for row in more:
-            t.append("\n" + theme.cont_mark() + " ", style=theme.style("dim"))
-            t.append(row, style=theme.style("text"))
-        return self.render(Text(""), t)
-
     def repaint(self, rows: int) -> None:
         """After a resize: clear the visible screen and print again, at the current width and theme, the newest blocks that fit
         in `rows` lines. Reads the BlockLog, so nothing is recorded twice (log, transcript); what was deferred is in the log and
@@ -230,7 +221,7 @@ class ShellConsole:
         picked: list[str] = []
         used = 0
         for block in reversed(self.log.blocks):
-            text = self._echo_text(block.body[0]) if block.kind == "echo" else self.render(*block.body)
+            text = self.render(*block.body)
             n = text.count("\n")
             if used + n > rows:
                 if not picked:
@@ -244,52 +235,43 @@ class ShellConsole:
 
     def echo(self, text: str) -> None:
         """The line the user typed, kept in scrollback after the input box is erased: a blank line, then a dim mark and the text."""
-        self.log.add("echo", (text,))
-        self._show(self._write_echo, self._echo_text(text))
+        body = echo_body(text)
+        self.log.add("echo", body)
+        self._show(self._write_echo, self.render(*body))
         tr = self._get_transcript()
         if tr is not None:
             tr.add("echo", text)
 
-    def replay(self, heading: str, lines: list[tuple[str, str]]) -> None:
+    def replay(self, heading: str | Callable[[Theme], str], lines: list[tuple[str, str]]) -> None:
         """Show an earlier session again, dim: a heading, then its typed lines (with the prompt mark) and output.
         Not recorded: the caller copies what it wants to keep into the new transcript."""
-        theme = self.theme
-        dim = theme.style("dim")
-        rows = [Text(safe(heading), style=dim)]
-        for kind, text in lines:
-            rows.append(Text(f"{theme.prompt_mark()} {safe(text)}" if kind == "echo" else safe(text), style=dim))
-        self.log.add("replay", tuple(rows), recorded=False)
-        self._show(self._write, self.render(*rows))
+        body = replay_body(heading, lines)
+        self.log.add("replay", body, recorded=False)
+        self._show(self._write, self.render(*body))
 
     def demon(self, role: str, text: str) -> None:
         """A line from a demon: its glyph and name in its colour, the text beside them (wrapped text hangs under the text)."""
-        theme = self.theme
-        head = Text()
-        head.append(theme.demon_glyph(role) + " ", style=theme.demon_style(role, bold=True))
-        head.append(demon_name(role), style=theme.demon_style(role, bold=True))
-        grid = Table.grid(padding=(0, 2))
-        grid.add_column(no_wrap=True)
-        grid.add_column()
-        grid.add_row(head, Text(safe(text), style=theme.style("text")))
-        self.log.add("demon", (grid,), recorded=False, role=role)
-        self._show(self._write, self.render(grid))  # not recorded: it is what an agent said
+        body = demon_body(role, text)
+        self.log.add("demon", body, recorded=False, role=role)
+        self._show(self._write, self.render(*body))  # not recorded: it is what an agent said
 
     def activity(self, role: str, tool: str, target: str, more: int = 0, *, run_id: str | None = None,
                  call_id: int | None = None) -> None:  # fmt: skip
         """A tool call a demon made, or the "+N more" of a burst. Never written to the transcript."""
-        line = ActivityLine(self._get_theme, role, tool, target, more)
-        self.log.add("activity", (line,), recorded=False, role=role, run_id=run_id, call_id=call_id)
-        self._show(self._write, self.render(line))
+        body = activity_body(role, tool, target, more)
+        self.log.add("activity", body, recorded=False, role=role, run_id=run_id, call_id=call_id)
+        self._show(self._write, self.render(*body))
 
     def aside(self, text: str, attr: str | None = None) -> None:
         """Like `line`, but never written to the transcript: text that came out of an agent's stream."""
-        shown = Text(safe(text), style=self.theme.style(attr) if attr else "")
+        shown = Words(text, attr)
         self.log.add("out", (shown,), recorded=False)
         self._show(self._write, self.render(shown))
 
-    def line(self, text: str, attr: str | None = None, bold: bool = False) -> None:
-        """One piece of (possibly multi-line) untrusted text, in a palette colour when `attr` is given."""
-        self.print(Text(safe(text), style=self.theme.style(attr, bold) if attr else ""))
+    def line(self, text: str | Callable[[Theme], str], attr: str | None = None, bold: bool = False) -> None:
+        """One piece of (possibly multi-line) untrusted text, in a palette colour when `attr` is given. A function of the theme is
+        for a line of orch's own that holds a glyph."""
+        self.print(Words(text, attr, bold))
 
     def lines(self, texts: list[str], attr: str | None = None) -> None:
         self.line("\n".join(texts), attr)

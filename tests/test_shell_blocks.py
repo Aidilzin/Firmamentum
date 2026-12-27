@@ -1,7 +1,6 @@
-from rich.text import Text
-
 from orch.shell.blocks import BlockLog
 from orch.shell.console import ShellConsole
+from orch.shell.draw import Words
 from orch.theme import Theme
 from shell_golden import SHELL_GOLDEN_DIR, check
 from shell_helpers import rig
@@ -39,7 +38,7 @@ def test_a_block_keeps_what_it_was_made_of_not_the_ansi():
     c, out = make()
     c.line("one\ntwo")
     (b,) = c.log.blocks
-    assert isinstance(b.body[0], Text) and b.body[0].plain == "one\ntwo"
+    assert b.body == (Words("one\ntwo"),)
     assert out == ["one\ntwo\n"]
 
 

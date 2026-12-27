@@ -6,8 +6,6 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from rich.text import Text
-
 from .. import doctor as doctor_mod
 from .. import report, services
 from ..plan import format_plan
@@ -15,6 +13,7 @@ from ..runs import load_meta
 from ..ui import render_doctor, render_rich
 from ..view import build_run_view
 from .console import ShellConsole
+from .draw import Drawn, Words
 from .parse import Command
 from .state import ShellSession
 from .types import Confirm
@@ -84,7 +83,7 @@ def status(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Co
     meta = c.latest if running_here else load_meta(run_dir)  # a running run is read from the last event, never from disk
     view = build_run_view(meta)
     if view.steps or view.demons:  # a run that has not started has nothing to draw
-        console.print(render_rich(view, console.theme, with_footer=False), "")
+        console.print(Drawn(lambda theme, width: render_rich(view, theme, with_footer=False)), "")
     session_repo = shell.session.repo().name
     console.lines(report.status_lines_from_meta(meta, run_dir, target.name, next_line=lambda a: slash_line(a, shell.run_id, session_repo)))
     return True
@@ -180,11 +179,10 @@ def doctor(shell: ShellSession, cmd: Command, console: ShellConsole, confirm: Co
             checks += doctor_mod.live_checks(lambda name: cli.get_adapter(cli.AgentName(name)))
         else:
             console.line("Skipped the live calls.")
-    theme = console.theme
     bad = sum(c.level == doctor_mod.ERR for c in checks)
     warn = sum(c.level == doctor_mod.WARN for c in checks)
-    summary = Text(f"{len(checks)} checks: {bad} failed, {warn} to look at.", style=theme.style("error" if bad else ("warning" if warn else "success")))
-    console.print(*render_doctor(checks, theme), "", summary)
+    summary = Words(f"{len(checks)} checks: {bad} failed, {warn} to look at.", "error" if bad else ("warning" if warn else "success"))
+    console.print(Drawn(lambda theme, width: render_doctor(checks, theme)), "", summary)
     return True
 
 

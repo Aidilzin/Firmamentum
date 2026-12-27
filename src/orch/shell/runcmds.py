@@ -19,6 +19,7 @@ from ..ui import render_stop_panel
 from ..view import fmt_tokens, stop_info
 from .console import ShellConsole
 from .controller import BusyError, Job, JobContext
+from .draw import Drawn
 from .parse import Command
 from .registry import REGISTRY
 from .quick import slash_line
@@ -279,7 +280,8 @@ def _present_outcome(shell: ShellSession, console: ShellConsole, res: JobResult)
     if o.status in services.WAITING_FOR_YOU:
         shell.controller.pause(o.status, o.step_id)
     if o.status != "done":
-        console.print(render_stop_panel(stop_info(o.status, o.step_id, o.message, meta, nxt), o.status, console.theme))
+        info, status = stop_info(o.status, o.step_id, o.message, meta, nxt), o.status
+        console.print(Drawn(lambda theme, width: render_stop_panel(info, status, theme)))
     else:
         for line in nxt:
             console.line(f"Next: {line}", "dim")

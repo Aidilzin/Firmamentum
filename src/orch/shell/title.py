@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..theme import Theme
-from .console import safe
+from ..theme import Theme, safe
 
 IDLE, WORKING, NEEDS_YOU, STOPPING = "idle", "working", "needs_you", "stopping"
 

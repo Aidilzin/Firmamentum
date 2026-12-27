@@ -150,7 +150,8 @@ def activity_runs(a: Activity, theme: Theme, now: float, reduced_motion: bool = 
     if a.state == "needs_you":
         if width < COMPACT_WIDTH:
             return [_run(theme, f"{theme.sym('warn')} {a.step_id or ''}".rstrip(), "warning", True)]
-        rest = f": {a.note}" if a.note and width >= FULL_WIDTH else f" {a.step_id or ''}".rstrip()
+        note = a.note.replace(" · /", f"{dot}/").replace(" . /", f"{dot}/")  # written in the theme of the moment the run stopped
+        rest = f": {note}" if note and width >= FULL_WIDTH else f" {a.step_id or ''}".rstrip()
         return [_run(theme, f"{theme.sym('warn')} needs you" + rest, "warning", True)]
     if width < COMPACT_WIDTH:
         body = " ".join(x for x in (progress, elapsed) if x)
