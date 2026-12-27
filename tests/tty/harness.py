@@ -68,7 +68,7 @@ class TtyShell:
             seed_history(self.local, history)
         child_env = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "ORCH_")) and k != "NO_COLOR"}
         child_env.update(LOCALAPPDATA=str(self.local), ORCH_CONFIG=str(self.config), WT_SESSION="tty-test", PYTHONUTF8="1",
-                         TERM_PROGRAM="", COLORTERM="truecolor")  # fmt: skip
+                         TERM_PROGRAM="", COLORTERM="truecolor", ORCH_TTY_REAL_CLI_LOG=str(tmp_path / "real-cli.log"))  # fmt: skip
         child_env.update(env or {})
         self.screen = Screen(self.cols, self.rows)
         self._stream = pyte.Stream(self.screen)

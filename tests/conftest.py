@@ -9,11 +9,25 @@ for _name in [k for k in os.environ if k in OUTER_SHELL or k.startswith("GIT_")]
     os.environ.pop(_name, None)
 
 import git_helpers
+import real_cli_guard
 from docker_sim import DockerSim
 from orch import budget, sandbox, workspace
 
+real_cli_guard.install()
 
 REAL_DEFAULT_DB_PATH = budget.default_db_path
+
+
+@pytest.fixture(autouse=True)
+def no_real_agent_cli(tmp_path):
+    """Fails a test that tried to start the real claude or agy, also when orch caught the error (real_cli_guard.py)."""
+    real_cli_guard.attempts.clear()
+    yield
+    log = tmp_path / "real-cli.log"  # from an orch in a terminal of its own
+    tried = real_cli_guard.attempts + (log.read_text(encoding="utf-8").splitlines() if log.exists() else [])
+    real_cli_guard.attempts.clear()
+    if tried:
+        pytest.fail("\n".join(tried), pytrace=False)
 
 
 @pytest.fixture(autouse=True)

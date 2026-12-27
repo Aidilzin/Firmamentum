@@ -10,12 +10,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tests/: docker_sim
 
+import real_cli_guard  # noqa: E402
 from orch import cli, sandbox, versions  # noqa: E402
 from orch.shell import state as shell_state  # noqa: E402
 from orch.adapters.base import AgentResult, AgentStreamEvent, ErrorKind  # noqa: E402
 from orch.adapters.fake import FakeAdapter  # noqa: E402
 from orch.adapters.process import run_process  # noqa: E402
 from docker_sim import DockerSim  # noqa: E402
+
+real_cli_guard.install()
 
 if sys.platform == "win32":  # a shell that starts pytest in the background makes every child ignore Ctrl-C; a terminal window does not
     ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)

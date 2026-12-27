@@ -17,7 +17,9 @@ from prompt_toolkit.layout.mouse_handlers import MouseHandlers
 from prompt_toolkit.layout.screen import Char, Screen, WritePosition
 from prompt_toolkit.output import DummyOutput
 
+from orch import versions
 from orch.adapters import antigravity, claude_code
+from orch.adapters.process import ProcessOutput
 from orch.config import default_config_path
 from orch.session import Session
 from orch.shell import run_shell
@@ -31,13 +33,17 @@ from orch.shell.state import ShellSession
 
 @pytest.fixture
 def no_real_cli(monkeypatch):
-    """A shell test can never spend quota: both real adapters raise if they reach a process."""
+    """A shell test can never spend quota: both real adapters raise if they reach a process. `/version` and `/doctor` get a
+    made-up version instead of asking the installed CLIs."""
 
     def boom(*a, **kw):
         raise AssertionError("a shell test tried to start a real CLI")
 
     monkeypatch.setattr(claude_code, "run_process", boom)
     monkeypatch.setattr(antigravity, "run_process", boom)
+    # the function's own default runner: doctor.py holds on to the function itself, so replacing its name would not reach doctor
+    monkeypatch.setattr(versions.cli_version, "__defaults__", (lambda *a, **kw: ProcessOutput(stdout="0.0-test", returncode=0),))
+    monkeypatch.setattr("orch.doctor.run_process", lambda *a, **kw: ProcessOutput(not_found=True))  # `claude auth status`
 
 
 def make_config(tmp_path, repos: dict[str, str] | None = None, repo_options: dict | None = None, ui: dict | None = None, top: dict | None = None):
