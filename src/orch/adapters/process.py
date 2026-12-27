@@ -1,7 +1,8 @@
 """Shared subprocess runner: timeout, process-tree kill, UTF-8 capture. No shell is ever used.
 
-Two paths. A plain call collects the output with `communicate()`. A streaming call (`on_line` or `raw_stdout_path`, used for the
-agent CLIs) reads as the child writes and keeps the child and everything it starts in a job (winjob.py)."""
+Two paths. A plain call (docker, a test command) collects the output with `communicate()`. A streaming call (`on_line` or
+`raw_stdout_path`, used for the agent CLIs) reads as the child writes. Both keep the child and everything it starts in a job with a
+hidden console of its own (winjob.py): no child can retitle orch's terminal, change its key mode or wait for a key there."""
 
 from __future__ import annotations
 
@@ -14,9 +15,10 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 from . import winjob
 
@@ -88,8 +90,10 @@ def kill_tree(proc: subprocess.Popen) -> None:
         if IS_WINDOWS:
             subprocess.run(
                 ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW,
                 check=False,
             )
         else:
@@ -103,8 +107,42 @@ def kill_tree(proc: subprocess.Popen) -> None:
 
 
 _LIVE: set[subprocess.Popen] = set()  # every child `run_process` has started and not yet finished
-_JOBS: dict[subprocess.Popen, winjob.Job] = {}  # the job of each live streaming child
+_JOBS: dict[subprocess.Popen, winjob.Job] = {}  # the job of each live child
 _LIVE_LOCK = threading.Lock()
+
+
+@contextmanager
+def _contained(argv: list[str], **popen_kwargs) -> Iterator[tuple[subprocess.Popen, winjob.Job]]:
+    """Start a child in a job of its own (`winjob.spawn`, which says what is raised) and keep it in the registry until the `with`
+    body has ended. The job ends with it, and so does anything the child left running."""
+    held: list[tuple[subprocess.Popen, winjob.Job]] = []
+
+    def register(proc: subprocess.Popen, job: winjob.Job) -> None:
+        held.append((proc, job))
+        with _LIVE_LOCK:
+            _LIVE.add(proc)
+            _JOBS[proc] = job
+
+    try:
+        yield winjob.spawn(argv, on_contained=register, **popen_kwargs)
+    finally:
+        for proc, job in held:
+            job.close()
+            with _LIVE_LOCK:
+                _LIVE.discard(proc)
+                _JOBS.pop(proc, None)
+
+
+def _start_error(name: str, e: Exception, out: ProcessOutput) -> ProcessOutput:
+    """`out` saying why the child could not be started."""
+    if isinstance(e, FileNotFoundError):
+        out.not_found = True
+        out.error = f"executable not found: {name} ({e})"
+    elif isinstance(e, winjob.ContainmentError):
+        out.error = f"could not contain {name}, so it was not run: {e}"
+    else:
+        out.error = f"failed to spawn {name}: {e}"
+    return out
 
 
 def live_count() -> int:
@@ -117,10 +155,11 @@ def kill_all_live() -> int:
     started). For leaving the shell at once; the workers that own them see a killed child and end. Returns how many were killed."""
     with _LIVE_LOCK:
         procs = [(proc, _JOBS.get(proc)) for proc in _LIVE]
-    for proc, job in procs:
-        kill_tree(proc)
+    for _, job in procs:
         if job is not None:
-            job.terminate()  # also reaches what `taskkill /T` cannot: a grandchild whose parent has exited
+            job.terminate()  # at once, and it also reaches what `taskkill /T` cannot: a grandchild whose parent has exited
+    for proc, _ in procs:
+        kill_tree(proc)
     return len(procs)
 
 
@@ -294,40 +333,18 @@ def _run_streaming(
     out: ProcessOutput, name: str, argv: list[str], *, cwd: Path, env: dict[str, str] | None, stdin_text: str | None,
     timeout_s: int, cancel: threading.Event | None, on_line: Callable[[str], None] | None, raw_stdout_path: Path | None,
 ) -> ProcessOutput:  # fmt: skip
-    held: list[tuple[subprocess.Popen, winjob.Job]] = []
-
-    def register(proc: subprocess.Popen, job: winjob.Job) -> None:
-        held.append((proc, job))
-        with _LIVE_LOCK:
-            _LIVE.add(proc)
-            _JOBS[proc] = job
-
     t0 = time.perf_counter()
+    started = False
     try:
-        try:
-            proc, job = winjob.spawn(
-                argv, on_contained=register, cwd=cwd, env=env,
-                stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            )  # fmt: skip
-        except FileNotFoundError as e:
-            out.not_found = True
-            out.error = f"executable not found: {name} ({e})"
-            return out
-        except OSError as e:
-            out.error = f"failed to spawn {name}: {e}"
-            return out
-        except winjob.ContainmentError as e:
-            out.error = f"could not contain {name}, so it was not run: {e}"
-            return out
-        _stream(out, proc, job, stdin_text=stdin_text, deadline=t0 + timeout_s, cancel=cancel, on_line=on_line,
-                raw_stdout_path=raw_stdout_path)  # fmt: skip
-    finally:
-        for proc, job in held:
-            job.close()  # also ends anything the child left running
-            with _LIVE_LOCK:
-                _LIVE.discard(proc)
-                _JOBS.pop(proc, None)
+        with _contained(argv, cwd=cwd, env=env, stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE) as (proc, job):  # fmt: skip
+            started = True
+            _stream(out, proc, job, stdin_text=stdin_text, deadline=t0 + timeout_s, cancel=cancel, on_line=on_line,
+                    raw_stdout_path=raw_stdout_path)  # fmt: skip
+    except (OSError, winjob.ContainmentError) as e:
+        if started:  # not a failed start
+            raise
+        return _start_error(name, e, out)
     out.elapsed_ms = int((time.perf_counter() - t0) * 1000)
     return out
 
@@ -346,8 +363,8 @@ def run_process(
     """Run one child. `cancel` is polled every POLL_S; when it is set the whole child tree is killed and the output
     comes back with `cancelled=True` (not `timed_out`).
 
-    With `on_line` or `raw_stdout_path` the call streams: each line of stdout is passed to `on_line` (on this thread) as it
-    arrives, after its bytes are written to `raw_stdout_path`. The child runs in a job, so nothing it starts outlives the call.
+    The child runs in a job, so nothing it starts outlives the call. With `on_line` or `raw_stdout_path` the call streams: each
+    line of stdout is passed to `on_line` (on this thread) as it arrives, after its bytes are written to `raw_stdout_path`.
     A child that exits while something else still holds its pipes keeps its own result; that is not a timeout."""
     out = ProcessOutput()
     if cancel is not None and cancel.is_set():
@@ -358,43 +375,35 @@ def run_process(
     if on_line is not None or raw_stdout_path is not None:
         return _run_streaming(out, argv[0], full, cwd=cwd, env=env, stdin_text=stdin_text, timeout_s=timeout_s, cancel=cancel,
                               on_line=on_line, raw_stdout_path=raw_stdout_path)  # fmt: skip
-    kwargs: dict = {}
-    if IS_WINDOWS:
-        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
-    else:
-        kwargs["start_new_session"] = True
     t0 = time.perf_counter()
+    started = False
     try:
-        proc = subprocess.Popen(
-            full,
-            cwd=cwd,
-            env=env,
-            stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            **kwargs,
-        )
-    except FileNotFoundError as e:
-        out.not_found = True
-        out.error = f"executable not found: {argv[0]} ({e})"
-        return out
-    except OSError as e:
-        out.error = f"failed to spawn {argv[0]}: {e}"
-        return out
-    with _LIVE_LOCK:
-        _LIVE.add(proc)
+        with _contained(full, cwd=cwd, env=env, stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE) as (proc, job):  # fmt: skip
+            started = True
+            stdout, stderr = _collect(out, proc, job, stdin_text=stdin_text, deadline=t0 + timeout_s, cancel=cancel)
+    except (OSError, winjob.ContainmentError) as e:
+        if started:
+            raise
+        return _start_error(argv[0], e, out)
+    out.stdout = (stdout or b"").decode("utf-8", errors="replace")
+    out.stderr = (stderr or b"").decode("utf-8", errors="replace")
+    out.elapsed_ms = int((time.perf_counter() - t0) * 1000)
+    return out
 
+
+def _collect(out: ProcessOutput, proc: subprocess.Popen, job: winjob.Job, *, stdin_text: str | None, deadline: float,
+             cancel: threading.Event | None) -> tuple[bytes, bytes]:  # fmt: skip
+    """Wait for a plain child, filling in how it ended; returns its stdout and stderr."""
+    # Binary pipes: encode stdin ourselves so Windows never turns LF into CRLF.
+    stdin_bytes = stdin_text.encode("utf-8") if stdin_text is not None else None
+    first = True
     try:
-        # Binary pipes: encode stdin ourselves so Windows never turns LF into CRLF.
-        stdin_bytes = stdin_text.encode("utf-8") if stdin_text is not None else None
-        deadline = t0 + timeout_s
-        first = True
         while True:
             try:  # input goes in on the first call only; retrying after TimeoutExpired loses no output
                 stdout, stderr = proc.communicate(
                     input=stdin_bytes if first else None, timeout=max(0.0, min(POLL_S, deadline - time.perf_counter()))
                 )
-                out.returncode = proc.returncode
                 break
             except subprocess.TimeoutExpired:
                 first = False
@@ -404,24 +413,20 @@ def run_process(
                     out.timed_out = True
                 else:
                     continue
+                job.terminate()
                 kill_tree(proc)
                 try:
                     stdout, stderr = proc.communicate(timeout=10)
                 except Exception:  # pipes held by orphans; give up on the remaining output
                     stdout, stderr = b"", b""
-                out.returncode = proc.returncode
                 break
     except BaseException:  # Ctrl-C, SystemExit, anything: never leave the child running
+        job.terminate()
         kill_tree(proc)
         try:
             proc.communicate(timeout=5)
         except Exception:
             pass
         raise
-    finally:
-        with _LIVE_LOCK:
-            _LIVE.discard(proc)
-    out.stdout = (stdout or b"").decode("utf-8", errors="replace")
-    out.stderr = (stderr or b"").decode("utf-8", errors="replace")
-    out.elapsed_ms = int((time.perf_counter() - t0) * 1000)
-    return out
+    out.returncode = proc.returncode
+    return stdout, stderr

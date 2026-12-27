@@ -8,8 +8,8 @@ description: Adapter invocation rules (claude -p stdin, agy -p= last arg, UTF-8,
 ## CLI Adapters (`src/orch/adapters/`)
 - **Claude Code (`claude -p`)**: receives prompts via UTF-8 binary `stdin` (no `\r\n`), reads `structured_output`, runs with `--restricted --strict-mcp-config`, and strips all `ANTHROPIC_*` variables plus `VIRTUAL_ENV` from the child environment.
 - **Antigravity CLI (`agy`)**: cannot read stdin and swallows the token after `-p`; pass `-p=<prompt>` as the last argument with `--sandbox` / `--mode plan` as appropriate.
-- **Process cleanup**: every spawned child is registered in `process.py`; cancellation and the shell's third Ctrl-C kill the entire process tree (`taskkill /T /F` on Windows).
-- **Hidden console**: on Windows each agent CLI runs in a hidden console of its own (`CREATE_NO_WINDOW` in `winjob.py`). `claude` sets the title of the console it is in, which would otherwise be the terminal tab running `orch`.
+- **Process cleanup**: every spawned child is registered in `process.py` and runs in a job of its own (`winjob.py`); cancellation and the shell's third Ctrl-C end the job and with it the entire process tree. What a child leaves running ends with the call.
+- **Hidden console**: on Windows each child (an agent CLI, docker, a test command) runs in a hidden console of its own (`CREATE_NO_WINDOW` in `winjob.py`) with stdin closed. `claude` sets the title of the console it is in, which would otherwise be the terminal tab running `orch`. Ctrl-C does not reach these children by itself: orch ends them.
 - **Rate limits**: detect rate limits only from stderr and structured error fields, never from model response text.
 
 ## Worktrees, Sandbox, and Post-Checks

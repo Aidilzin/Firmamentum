@@ -31,13 +31,14 @@ class ScreenTimeout(AssertionError):
 
 class TtyShell:
     def __init__(self, tmp_path: Path, *, size: tuple[int, int] = (ROWS, COLS), background: str | None = "rgb:0000/0000/0000",
-                 env: dict[str, str] | None = None, args: list[str] | None = None, config_ui: dict | None = None, history: list[str] | None = None) -> None:  # fmt: skip
+                 env: dict[str, str] | None = None, args: list[str] | None = None, config_ui: dict | None = None, history: list[str] | None = None,
+                 repo_options: dict | None = None) -> None:  # fmt: skip
         from shell_helpers import make_config  # noqa: PLC0415 - tests/ is on sys.path under pytest
 
         self.rows, self.cols = size
         self.local = tmp_path / "local"
         self.local.mkdir(exist_ok=True)
-        self.config = make_config(tmp_path, ui=config_ui)
+        self.config = make_config(tmp_path, repo_options=repo_options, ui=config_ui)
         self.repo = tmp_path / "proj"
         self.background = background
         if history:

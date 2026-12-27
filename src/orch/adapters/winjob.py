@@ -17,6 +17,7 @@ import threading
 from typing import Callable
 
 IS_WINDOWS = sys.platform == "win32"
+KILLED_WAIT_S = 1.0  # how long a child that was killed before it ran may take to be gone
 
 
 class ContainmentError(RuntimeError):
@@ -131,11 +132,13 @@ class Job:
     def __init__(self, handle: int | None = None, pgid: int | None = None) -> None:
         self.handle = handle
         self.pgid = pgid
+        self.terminated = False
         self._lock = threading.Lock()
 
     def terminate(self) -> None:
         """End every process still in the job. Never raises."""
         with self._lock:
+            self.terminated = True
             if self.handle is not None:
                 _k32.TerminateJobObject(self.handle, 1)
             elif self.pgid is not None:
@@ -189,7 +192,15 @@ def spawn(
         _assign(job.handle, int(proc._handle))
         if on_contained is not None:
             on_contained(proc, job)
-        _resume(proc.pid)
+        try:
+            _resume(proc.pid)
+        except ContainmentError:
+            if not job.terminated:
+                raise
+            try:  # it was killed between the two (the shell left at once): the caller gets a dead child, never a paused one
+                proc.wait(timeout=KILLED_WAIT_S)
+            except subprocess.TimeoutExpired:
+                raise ContainmentError("the child was stopped before it ran and did not end; it was killed") from None
     except BaseException:
         if proc is not None:
             _discard(proc)

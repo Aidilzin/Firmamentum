@@ -2,6 +2,7 @@
 
 Run as `python launch.py [orch arguments]`. Never reaches a real CLI or a real container."""
 
+import ctypes
 import os
 import sys
 import time
@@ -16,6 +17,8 @@ from orch.adapters.fake import FakeAdapter  # noqa: E402
 from orch.adapters.process import run_process  # noqa: E402
 from docker_sim import DockerSim  # noqa: E402
 
+if sys.platform == "win32":  # a shell that starts pytest in the background makes every child ignore Ctrl-C; a terminal window does not
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
 
 
 class BlockingAdapter(FakeAdapter):
@@ -79,6 +82,30 @@ class TitleAdapter(FakeAdapter):
         return AgentResult(agent=self._agent, ok=False, error_kind=ErrorKind.CANCELLED, text="")
 
 
+WORK_PLAN = {
+    "goal": "Add a helper", "assumptions": [], "needs_input": False, "question": None, "test_command": "pytest -q",
+    "steps": [{"id": "s1", "title": "Add the helper", "description": "Write the helper.", "files": ["src/helper.py"], "depends_on": [],
+               "acceptance": "the tests pass", "risk_flags": []}],
+}  # fmt: skip
+
+
+class WorkingAdapter(FakeAdapter):
+    """ORCH_TTY_FAKE=work: a one-step plan, a builder that writes the file, a reviewer that approves. The repo's own test command is
+    what runs for real, on this machine (`sandbox: off`)."""
+
+    def run(self, request):
+        wanted = (request.json_schema or {}).get("properties", {})
+        if "steps" in wanted:
+            done = WORK_PLAN
+        elif "verdict" in wanted:
+            done = {"verdict": "approve", "issues": [], "summary": "fine"}
+        else:
+            (request.cwd / "src").mkdir(exist_ok=True)
+            (request.cwd / "src" / "helper.py").write_text("x = 1\n", encoding="utf-8")
+            done = {"summary": "did it", "files_changed": ["src/helper.py"], "tests_added": [], "blocked": False, "question": None, "notes": ""}
+        return AgentResult(agent=self._agent, ok=True, error_kind=ErrorKind.OK, structured=done, session_id="w", total_tokens=70)
+
+
 def make_adapter(name):
     name = getattr(name, "value", name)  # the one-shot commands pass an enum, the shell a string
     if os.environ.get("ORCH_TTY_FAKE") == "block":
@@ -89,6 +116,8 @@ def make_adapter(name):
         return StreamingAdapter(agent_name=name)
     if os.environ.get("ORCH_TTY_FAKE") == "title":
         return TitleAdapter(agent_name=name)
+    if os.environ.get("ORCH_TTY_FAKE") == "work":
+        return WorkingAdapter(agent_name=name)
     if os.environ.get("ORCH_TTY_FAKE") == "stubborn":
         return StubbornAdapter(agent_name=name)
     return FakeAdapter(text=os.environ.get("ORCH_TTY_REPLY", "PONG"), agent_name=name)

@@ -58,7 +58,9 @@ def _uses_git(item) -> bool:
 # Tests that kill process trees, race threads or wait on timers. Under `-n` they all run on ONE worker (group "timing"),
 # so a busy machine never squeezes them next to a whole other file; their timeouts stay as they are.
 TIMING_TESTS = {
-    "test_process.py": {"test_timeout_kills_process", "test_timeout_kills_grandchild", "test_interrupt_kills_the_child"},
+    "test_process.py": {"test_timeout_kills_process", "test_timeout_kills_grandchild", "test_interrupt_kills_the_child",
+                        "test_a_child_that_asks_for_input_fails_fast", "test_cancel_reaches_a_grandchild_whose_parent_has_exited",
+                        "test_what_a_plain_child_leaves_running_ends_with_the_call"},
     "test_cancel.py": {
         "test_cancel_kills_the_child_and_reports_cancelled_not_timeout", "test_cancel_kills_the_grandchild_too",
         "test_stdin_survives_the_poll_loop", "test_timeout_still_wins_when_the_token_is_never_set",
