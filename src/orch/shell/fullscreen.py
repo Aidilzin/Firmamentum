@@ -410,9 +410,10 @@ def _own_break(leave: Callable[[], object]) -> Iterator[None]:
 def run_full(shell: ShellSession, begin: Callable[[ShellConsole], None], history: History, *, input: Input | None = None, output: Output | None = None) -> int:
     """The shell on a screen of its own. Raises NoFullScreen when it could not start; an error of the shell is raised as it is, once
     the terminal is back."""
+    cfg = shell.session.config_or_none
     try:
         with create_app_session(input=input, output=output or create_output()) as session:
-            screen = FullScreen(shell, history, session.output, input)
+            screen = FullScreen(shell, history, session.output, input, mouse=cfg is None or cfg.ui.mouse)
     except Exception as e:  # noqa: BLE001 - inline mode does not need any of it
         raise NoFullScreen(str(e) or type(e).__name__) from e
     return screen.run(begin)

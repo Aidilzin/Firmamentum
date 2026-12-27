@@ -98,9 +98,9 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
               echo_write: Callable[[str], None] | None = None, clear: Callable[[], None] | None = None,
               detect: Callable[[], str | None] | None = None, continue_session: bool = False,
               title_write: Callable[[str], None] | None = None, get_adapter: Callable[[str], object] | None = None, bell: Callable[[], None] | None = None,
-              reap: Callable[[], list[str]] | None = None, full: bool = False) -> int:  # fmt: skip
+              reap: Callable[[], list[str]] | None = None, full: bool = False, why_not: str = "") -> int:  # fmt: skip
     """The shell until you leave; returns the exit code. `full` gives it a screen of its own (fullscreen.py); when that cannot start,
-    the shell opens inline and says why."""
+    the shell opens inline and says why. `why_not` is the reason when that was clear before."""
     shell = ShellSession(session)
     if reap is None and input is None and output is None:
         reap = lambda: reap_orphans(session)  # noqa: E731 - the real terminal; tests inject theirs and never reach Docker
@@ -111,7 +111,6 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
     if detect is not None:
         session.set_background(detect())  # before the card and the box, so the theme is final from the first line
     resume = resume_mod.choose(shell) if continue_session else None  # may move the shell to another repo and run
-    why_not = ""
     if full:
         from .fullscreen import NoFullScreen, run_full
 
@@ -119,12 +118,12 @@ def run_shell(session: Session, *, input=None, output=None, write: Callable[[str
             return run_full(shell, lambda console: _begin(shell, console, resume, show_home, reap), CappedFileHistory(shell.history_path),
                             input=input, output=output)  # fmt: skip
         except NoFullScreen as e:
-            why_not = f"Full-screen mode could not start ({e}); this is inline mode."
+            why_not = str(e)
     console = ShellConsole(lambda: session.theme, write=write, echo_write=echo_write, clear=clear, transcript=lambda: shell.transcript, title=title_write, bell=bell)
     # the app session carries the injected input and output to the input box and to patch_stdout alike
     with create_app_session(input=input, output=output), patch_stdout(raw=True):
         _begin(shell, console, resume, show_home, reap)
         if why_not:
-            console.line(why_not, "dim")
+            console.line(f"Full-screen mode could not start ({why_not}); this is inline mode.", "dim")
         box = InputBox(shell, CappedFileHistory(shell.history_path), OrchCompleter(shell))
         return ShellLoop(shell, console, box).run()

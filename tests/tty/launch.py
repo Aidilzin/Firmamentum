@@ -123,12 +123,6 @@ def make_adapter(name):
     return FakeAdapter(text=os.environ.get("ORCH_TTY_REPLY", "PONG"), agent_name=name)
 
 
-if os.environ.get("ORCH_TTY_FULL"):  # full-screen mode
-    import functools
-
-    import orch.shell
-
-    orch.shell.run_shell = functools.partial(orch.shell.run_shell, full=True)
 if os.environ.get("ORCH_TTY_BREAK_LOOP"):  # the loop fails (`raise`) or stands still (`stick`) on `/version`
     from orch.shell import dispatch
 

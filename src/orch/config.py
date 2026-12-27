@@ -116,6 +116,8 @@ class UiConfig(BaseModel):
     keep_transcript: bool = True  # the shell keeps what it printed (secrets and diffs left out) so `orch --continue` can show it again
     clear_on_start: bool = True  # the shell clears the visible screen (not the scrollback) before its welcome card
     reduced_motion: bool = False  # no spinner animation in the status row (a steady marker), and a slow redraw while a run works
+    screen: Literal["inline", "full"] = "inline"  # full: the shell opens a screen of its own; --fullscreen and --inline win over it
+    mouse: bool = True  # full-screen mode takes the mouse (wheel, clicks; Shift+drag selects text); false leaves it to the terminal
     tab_title: bool = True  # the shell sets the terminal tab title to the repo and the run state
 
 

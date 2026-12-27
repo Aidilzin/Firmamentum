@@ -62,12 +62,24 @@ def _wants_shell() -> bool:
     return not os.environ.get("ORCH_NO_SHELL") and _is_terminal()
 
 
+FULLSCREEN = typer.Option(None, "--fullscreen/--inline", help="Open the shell on a screen of its own, or in the terminal's own scrollback (default: config ui.screen).")
+
+
+def _open_shell(session: Session, continue_: bool, fullscreen: bool | None) -> int:
+    from .shell import run_shell
+    from .shell.screen import choose
+
+    full, why_not = choose(fullscreen, session.config_or_none, session.env)
+    return run_shell(session, continue_session=continue_, full=full, why_not=why_not)
+
+
 @app.callback(invoke_without_command=True)
 def _main(
     ctx: typer.Context,
     theme: Optional[str] = typer.Option(None, "--theme", help="Colour theme: dark or light (default: config ui.theme, ORCH_THEME, else dark)."),
     ascii_: bool = typer.Option(False, "--ascii", help="ASCII glyphs only (automatic when the terminal cannot show the star glyphs)."),
     continue_: bool = typer.Option(False, "--continue", "-c", help="Open the shell and continue this repo's newest session (its last lines, repo and current run)."),
+    fullscreen: Optional[bool] = FULLSCREEN,
 ) -> None:
     """Choose the theme; with no subcommand, show the home screen."""
     session = Session(theme=theme, ascii_=ascii_)  # a config that cannot be loaded is kept as session.config_error
@@ -80,13 +92,16 @@ def _main(
     if continue_ and ctx.invoked_subcommand is not None:
         typer.echo("Error: --continue only opens the shell; use it on its own (orch -c) or as orch shell -c.", err=True)
         raise typer.Exit(2)
+    if fullscreen is not None and ctx.invoked_subcommand is not None:
+        typer.echo("Error: --fullscreen and --inline only open the shell; use them on their own (orch --fullscreen) or after orch shell.", err=True)
+        raise typer.Exit(2)
     if ctx.invoked_subcommand is None:
         if _wants_shell():
-            from .shell import run_shell
-
-            raise typer.Exit(run_shell(session, continue_session=continue_))
+            raise typer.Exit(_open_shell(session, continue_, fullscreen))
         if continue_:
             typer.echo("Note: --continue needs a terminal; showing the home screen.", err=True)
+        if fullscreen:
+            typer.echo("Note: --fullscreen needs a terminal; showing the home screen.", err=True)
         console = Console()
         data = home_mod.build_home(session.config_or_none, session.db_path, config_error=session.config_error)
         for line in home_mod.render_home(data, session.theme):
@@ -97,14 +112,13 @@ def _main(
 def shell_cmd(
     ctx: typer.Context,
     continue_: bool = typer.Option(False, "--continue", "-c", help="Continue this repo's newest session."),
+    fullscreen: Optional[bool] = FULLSCREEN,
 ) -> None:
     """Open the interactive shell (needs a terminal; ignores ORCH_NO_SHELL)."""
     if not _is_terminal():
         typer.echo("Error: orch shell needs a terminal (stdin and stdout must not be redirected).", err=True)
         raise typer.Exit(2)
-    from .shell import run_shell
-
-    raise typer.Exit(run_shell(ctx.obj, continue_session=continue_))
+    raise typer.Exit(_open_shell(ctx.obj, continue_, fullscreen))
 
 
 @app.command()
