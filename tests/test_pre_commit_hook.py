@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -56,3 +58,29 @@ finally:
     log_text = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
     assert "contain failed" not in log_text
     assert "job object not set up" not in log_text
+
+
+COLOUR_VARS = ("NO_COLOR", "FORCE_COLOR", "PY_COLORS", "GITHUB_ACTIONS", "TTY_COMPATIBLE", "TTY_INTERACTIVE")
+
+
+@pytest.mark.parametrize("names", [COLOUR_VARS[:1], COLOUR_VARS[1:]], ids=["colour off", "colour forced"])
+def test_the_colour_settings_of_the_outer_shell_do_not_reach_the_tests(names):
+    """Tests that check colour, and tests that check plain text, pass whatever the shell that runs pytest has set."""
+    tests = Path(__file__).parent
+    env = {k: v for k, v in os.environ.items() if k not in COLOUR_VARS and not k.startswith("PYTEST_")}
+    env.update(dict.fromkeys(names, "1"))
+    res = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+         f"{tests / 'test_shell_console.py'}::test_demon_line_has_glyph_and_name_and_hangs_wrapped_text",
+         f"{tests / 'test_phase6a.py'}::test_home_screen_via_cli_and_help_stays_standard"],
+        cwd=tests.parent, env=env, capture_output=True, text=True, encoding="utf-8", timeout=120,
+    )  # fmt: skip
+    assert res.returncode == 0, res.stdout[-3000:]
+
+
+def test_the_hook_drops_the_outer_shell_s_settings_and_keeps_the_rest():
+    spec = importlib.util.spec_from_file_location("pre_commit_tests", HOOK_SCRIPT)
+    hook = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hook)
+    dropped = dict.fromkeys((*COLOUR_VARS, "COLUMNS", "LINES", "TERM", "GIT_DIR"), "1")
+    assert hook.clean_env({**dropped, "PATH": "p"}) == {"PATH": "p"}

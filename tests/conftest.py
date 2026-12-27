@@ -2,9 +2,10 @@ import os
 
 import pytest
 
-# Tests must not inherit terminal-wrapper sizing/type (COLUMNS, LINES, TERM=dumb) or git-hook
-# variables (GIT_DIR, GIT_INDEX_FILE, etc.) from the shell that runs pytest.
-for _name in [k for k in os.environ if k in ("COLUMNS", "LINES", "TERM") or k.startswith("GIT_")]:
+# Tests must not inherit terminal-wrapper sizing/type (COLUMNS, LINES, TERM=dumb), colour switches (rich and typer read them)
+# or git-hook variables (GIT_DIR, GIT_INDEX_FILE, etc.) from the shell that runs pytest. The hook drops the same ones.
+OUTER_SHELL = ("COLUMNS", "LINES", "TERM", "NO_COLOR", "FORCE_COLOR", "PY_COLORS", "GITHUB_ACTIONS", "TTY_COMPATIBLE", "TTY_INTERACTIVE")
+for _name in [k for k in os.environ if k in OUTER_SHELL or k.startswith("GIT_")]:
     os.environ.pop(_name, None)
 
 import git_helpers

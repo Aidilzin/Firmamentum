@@ -3,8 +3,8 @@
 Fail-closed by design:
 - Unstaged changes (`git diff --quiet`) or non-ignored untracked files (`git ls-files --others --exclude-standard`)
   block immediately before pytest starts, so the gate tests exactly what is being committed.
-- `uv run pytest -q -n 4` writes to a temp file (not a pipe) inside a Windows Job Object, with a timeout shorter
-  than outer tool limits (`ORCH_HOOK_TIMEOUT_S`, default 540 s).
+- `uv run pytest -q -n 4` writes to a temp file (not a pipe) inside a Windows Job Object, with a timeout
+  (`ORCH_HOOK_TIMEOUT_S`, default 720 s: a slow or busy laptop needs up to about 480 s).
 - Any test failure, timeout, hang, or error in the hook itself exits non-zero (1).
 """
 
@@ -17,7 +17,9 @@ import sys
 import tempfile
 import time
 
-DEFAULT_TIMEOUT_S = 540
+DEFAULT_TIMEOUT_S = 720
+# What the outer shell or an agent's terminal sets and the tests must not see: sizes, terminal type and colour switches.
+OUTER_SHELL = ("COLUMNS", "LINES", "TERM", "NO_COLOR", "FORCE_COLOR", "PY_COLORS", "GITHUB_ACTIONS", "TTY_COMPATIBLE", "TTY_INTERACTIVE")
 LOG_PATH = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "orch", "hook.log")
 _KEEP: list = []
 
@@ -112,15 +114,14 @@ def check_clean_tree() -> str | None:
     return None
 
 
+def clean_env(env) -> dict[str, str]:
+    """`env` without OUTER_SHELL and without GIT_* (git commit sets GIT_INDEX_FILE, GIT_DIR and more, which leak into temp repos)."""
+    return {k: v for k, v in env.items() if k not in OUTER_SHELL and not k.startswith("GIT_")}
+
+
 def run_suite(timeout_s: int) -> tuple[int | None, str, float]:
     """Run `uv run pytest -q -n 4` into a temp file (no pipe); return (exit_code_or_None, output, elapsed_s)."""
     started = time.monotonic()
-    # Strip COLUMNS/LINES/TERM (terminal/agent wrappers set e.g. COLUMNS=80 or TERM=dumb) and
-    # GIT_* (git commit sets GIT_INDEX_FILE/GIT_DIR/etc., which leak into temp-repo tests).
-    child_env = {
-        k: v for k, v in os.environ.items()
-        if k not in ("COLUMNS", "LINES", "TERM") and not k.startswith("GIT_")
-    }
     with tempfile.TemporaryFile() as out:
         proc = subprocess.Popen(
             ["uv", "run", "pytest", "-q", "-n", "4"],
@@ -128,7 +129,7 @@ def run_suite(timeout_s: int) -> tuple[int | None, str, float]:
             stdout=out,
             stderr=subprocess.STDOUT,
             start_new_session=sys.platform != "win32",
-            env=child_env,
+            env=clean_env(os.environ),
         )
         try:
             code: int | None = proc.wait(timeout=timeout_s)
