@@ -80,7 +80,7 @@ def test_ascii_mode_has_no_non_ascii_character_anywhere_in_the_shell_look(tmp_pa
     comps = [Completion(f"/c{i}", -1, display_meta="m") for i in range(12)]
     texts += ["".join(s for _, s in row) for row in menu_rows(comps, 3, 100, t)]
     shell = ShellSession(make_session(tmp_path))
-    from orch.shell.loop import farewell_text
+    from orch.shell.repl import farewell_text
 
     texts.append(farewell_text(shell, 2))
     for text in texts:

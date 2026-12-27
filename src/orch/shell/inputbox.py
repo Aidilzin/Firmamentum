@@ -40,6 +40,7 @@ from .menu import MENU_ROWS, as_fragments, menu_rows, order_names
 from .registry import REGISTRY
 from .state import ShellSession
 from .toolbar import pt_style, status_row
+from .types import LeaveNow
 
 PLACEHOLDER = "type / for commands"
 
@@ -88,10 +89,6 @@ class ResizeWatch:
         self.changed_at = 0.0
         self.dirty = False
         return was_dirty
-
-
-class LeaveNow(Exception):
-    """The third Ctrl-C during a run: leave the shell at once (the loop kills the children and returns 130)."""
 
 
 class Finish(Protocol):
@@ -425,6 +422,15 @@ class InputBox:
             self.console.repaint(self.console.screen.room())
         return result
 
+    def after_job(self) -> None:
+        """A job ended while no box was open: repaint now if a resize is waiting out its debounce."""
+        if self.resize.reset():
+            self.console.repaint(self.console.screen.room())
+
+    def close(self) -> None:
+        """Leaving the shell: a resize that still waits is dropped, without clearing the screen."""
+        self.resize.reset()
+
     TICK_S = 0.1  # how often a running job is pumped while the box is open
 
     async def _animate(self, app: Application) -> None:
@@ -444,15 +450,17 @@ class InputBox:
             if self.console is None:
                 continue
             repaint = self.resize.poll(app.output.get_size().columns, self.clock(), ready=not plain)  # never during a question: it waits for the next box
-            job_ended_repaint = False
+            job_ended = False
             if self.pump is not None:
                 self.console.defer = True
                 try:
-                    job_ended_repaint = self.pump() is True  # controller.pump() returns int line count; only bool True requests repaint
+                    job_ended = self.pump() is True  # the loop's `tick`; a bare controller.pump() returns a line count
                 finally:
                     self.console.defer = False
                 app.ttimeoutlen = 0.05 if self.job_active() else self.ttimeoutlen
-            if repaint or job_ended_repaint:
+            if job_ended and self.resize.reset():
+                repaint = True  # a resize was waiting out its debounce
+            if repaint:
                 # the screen is cleared and the newest blocks printed fresh, the box drawn under them
                 await above_box(app, lambda: self.console.repaint(self.console.screen.room()))
                 app.invalidate()
