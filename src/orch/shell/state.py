@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Mapping, Protocol
@@ -52,7 +52,7 @@ class BoxState:
     while the shell's own thread works; a newer one replaces it whole."""
 
     theme: Theme
-    config: Config | None  # a loaded Config is replaced by a reload, never modified
+    config: Config | None = field(compare=False)  # a loaded Config is replaced by a reload, never modified
     numbers: ToolbarData
     activity: Activity | None  # what the status row shows: the working job, or what waits for you
     working: bool  # the row moves (the demon's animation, the elapsed time)
@@ -61,7 +61,7 @@ class BoxState:
     run_id: str | None
     repo_arg: str | None
     cwd: Path
-    env: Mapping[str, str]
+    env: Mapping[str, str] = field(compare=False)
 
     @property
     def reduced_motion(self) -> bool:

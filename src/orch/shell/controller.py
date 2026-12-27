@@ -257,6 +257,18 @@ class RunController:
             self._ctx.executor.stop_now()  # from this thread it only sets the event; the worker's own poll does the rest
         return True
 
+    def abandon(self) -> None:
+        """The shell leaves at once (the third Ctrl-C of the full-screen shell). The only method another thread may call, with
+        `wait`: it sets the job's cancel flags and changes nothing of the controller's own, even when its thread is stuck."""
+        ctx = self._ctx
+        if ctx is None:
+            return
+        ctx.cancel.set()
+        gitproc.hurry()
+        if ctx.executor is not None:
+            ctx.executor.cancel()
+            ctx.executor.stop_now()
+
     def enqueue(self, text: str) -> int:
         """A line typed while the job works: it runs, with its own question, when the job has ended. Returns its place."""
         self.queue.append(text)

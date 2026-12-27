@@ -2,12 +2,12 @@
 
 It asks for lines (`box.read` waits) and knows nothing of the terminal or of prompt_toolkit: the box and the console it is given
 do the drawing. The box calls `tick` and the stop callbacks only while `read` waits, on the thread that called it, so nothing here
-needs a lock."""
+needs a lock: neither when the box is a real one (inline) nor when it stands for a screen on another thread (threads.py)."""
 
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 from .. import sandbox
 from ..adapters import process
@@ -50,6 +50,9 @@ class ShellLoop:
         self.controller = RunController(console, shell)
         self.commands = 0
         self.exit_code = 0
+        self.on_line: Callable[[str], None] = lambda text: None  # a line starts to run ("": it is done)
+        self.say_farewell: Callable[[str], None] = lambda text: console.line(text, "dim")  # the closing line
+        self.counts_presses = True  # False: another thread reads the keys and counts the Ctrl-C presses
         self._told_serial = -1  # the job whose held queue was already mentioned
         shell.controller = self.controller
         shell.choose = self.choose
@@ -94,7 +97,7 @@ class ShellLoop:
         if self._titles():
             self.console.clear_title()
         self.shell.close_transcript()  # before the closing line, which is not part of the session
-        self.console.line(farewell_text(self.shell, self.commands), "dim")  # one quiet line instead of clearing the screen
+        self.say_farewell(farewell_text(self.shell, self.commands))  # one quiet line instead of clearing the screen
         return self.exit_code
 
     def _read(self) -> str:
@@ -135,16 +138,19 @@ class ShellLoop:
         if how == "refuse":
             console.line(refusal(parsed.name), "warning")
             return True
+        self.on_line(text)
         try:
             if not dispatch(self.shell, parsed, console, self.confirm) and self.confirm_leave():
                 return False
         except KeyboardInterrupt as e:
-            if controller.active and controller.press() >= 3:  # a command was running when Ctrl-C came
+            if self.counts_presses and controller.active and controller.press() >= 3:  # a command was running when Ctrl-C came
                 self.leave_now()
                 return False
             if isinstance(e, GitStopped):
                 console.line(str(e), "warning")
             console.line("interrupted", "warning")
+        finally:
+            self.on_line("")
         return True
 
     def queue_ready(self) -> bool:
